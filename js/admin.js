@@ -1,7 +1,7 @@
 // 後台：書目清單與編輯
-import { api } from "./data.js?v=2424ae084e";
-import { CATEGORIES } from "./config.js?v=2424ae084e";
-import { coverEl } from "./covers.js?v=2424ae084e";
+import { api } from "./data.js?v=fecd32f473";
+import { CATEGORIES } from "./config.js?v=fecd32f473";
+import { coverEl } from "./covers.js?v=fecd32f473";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false;

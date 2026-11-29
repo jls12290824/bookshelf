@@ -1,8 +1,8 @@
-import { api } from "./data.js?v=2424ae084e";
-import { CATEGORIES, catOf } from "./config.js?v=2424ae084e";
-import { coverEl } from "./covers.js?v=2424ae084e";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName } from "./sound.js?v=2424ae084e";
-import { openReader } from "./reader.js?v=2424ae084e";
+import { api } from "./data.js?v=fecd32f473";
+import { CATEGORIES, catOf } from "./config.js?v=fecd32f473";
+import { coverEl } from "./covers.js?v=fecd32f473";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName } from "./sound.js?v=fecd32f473";
+import { openReader } from "./reader.js?v=fecd32f473";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -215,7 +215,9 @@ function renderMe() {
   const read = BOOKS.filter((b) => isRead(b));
   v.append(sectionHead("🔖", "我的書", "#c9894b", `讀過 ${read.length} 本 · 收藏 ${fav.length} 本`));
   const u = api.user();
-  if (u) v.append(h("p", { class: "me-user" }, `👋 ${u.name}（${u.email}）`,
+  if (api.isGuest()) v.append(h("p", { class: "me-user" }, "👀 目前以訪客身分瀏覽（閱讀進度只記在這台裝置）",
+    h("button", { class: "btn small", onclick: () => api.signIn() }, "用 Google 帳號登入")));
+  else if (u) v.append(h("p", { class: "me-user" }, `👋 ${u.name}（${u.email}）`,
     h("button", { class: "btn small", onclick: () => api.signOut() }, "登出")));
   const block = (title, list, empty) => h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, title),
     list.length ? shelf(list) : h("p", { class: "empty" }, empty));
@@ -243,7 +245,9 @@ function openDetail(id, fromEl) {
     const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil();
     readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
   const dlLabel = "⬇ 下載" + (b.format && b.format !== "AUDIO" ? " " + b.format : "");
-  const dlBtn = b.file ? h("button", { class: "btn ghost", title: "把書檔存到這台裝置", onclick: async () => {
+  const dlBtn = !b.file ? null : !api.canDownload()
+    ? h("button", { class: "btn ghost", title: "下載書檔只開放給用 Google 帳號登入的家人", onclick: () => api.signIn() }, "🔒 登入後可下載")
+    : h("button", { class: "btn ghost", title: "把書檔存到這台裝置", onclick: async () => {
     if (dlBtn.disabled) return;
     dlBtn.disabled = true; sfx.pop(); dlBtn.textContent = "下載中…";
     try {
@@ -251,7 +255,7 @@ function openDetail(id, fromEl) {
       dlBtn.textContent = "✓ 已下載";
     } catch (e) { dlBtn.textContent = "下載失敗"; dlBtn.title = e.message; }
     setTimeout(() => { dlBtn.textContent = dlLabel; dlBtn.disabled = false; }, 2500);
-  } }, dlLabel) : null;
+  } }, dlLabel);
 
   const coverBox = coverEl(b, api.coverUrl(b));
   const page = h("div", { class: "detail-page right" },

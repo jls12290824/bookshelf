@@ -8,7 +8,9 @@ export const CONFIG = {
   libraryBase: "/library/",
   google: {
     clientId: "377610384644-ieqk5sjs6j85cqq6j2mbvluov9eh3g08.apps.googleusercontent.com", // Google Cloud → OAuth 用戶端 ID（xxxx.apps.googleusercontent.com）
-    gasUrl: "https://script.google.com/macros/s/AKfycbwKS0Q_O9AOhZ_CSlh9Hnq08XGGeZpKt-Sns4CSPXmEfMvntoiClaCle01GLAYyqi8uPA/exec",   // Apps Script 網頁應用程式網址（https://script.google.com/macros/s/…/exec）
+    // 訪客用的 API 金鑰：只限 Drive API、只限本網站網址使用，所以放在網頁裡是安全的
+    apiKey: "AIzaSyBcXXnyubsyC_z948Uv2e0tMP9cvqnA6Jc",
+    gasUrl:"https://script.google.com/macros/s/AKfycbwKS0Q_O9AOhZ_CSlh9Hnq08XGGeZpKt-Sns4CSPXmEfMvntoiClaCle01GLAYyqi8uPA/exec",   // Apps Script 網頁應用程式網址（https://script.google.com/macros/s/…/exec）
   },
 };
 

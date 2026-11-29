@@ -1,5 +1,5 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=2424ae084e";
+import { CONFIG } from "./config.js?v=fecd32f473";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -48,6 +48,8 @@ const gdrive = (() => {
   const DRIVE = "https://www.googleapis.com/drive/v3/files/";
   const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.readonly";
   let tok = store.get("gtoken", null); // { t, exp, hint }
+  let guest = store.get("guest", false); // 訪客：不登入，用 API 金鑰讀「知道連結的人可檢視」的書檔
+  const GUEST = { email: "", name: "訪客", role: "訪客" };
   let me = null;
   const ids = new Map(); // 書目裡的路徑 → 雲端硬碟檔案 ID
   const valid = (min = 2) => !!(tok && tok.t && tok.exp - Date.now() > min * 60e3);
@@ -75,41 +77,57 @@ const gdrive = (() => {
     client.requestAccessToken({ prompt, login_hint: (tok && tok.hint) || "" });
   });
 
-  // 登入卡片（也用在登入過期時）。按鈕按下去登入成功才 resolve
+  // 登入卡片（也用在登入過期時）。按鈕按下去登入成功才 resolve("login")；
+  // allowGuest 時多一個「以訪客身分進入」，按了 resolve("guest")
   let gating = null;
-  function gate(text, label, prompt = "") {
+  function gate(text, label, prompt = "", allowGuest = true) {
     if (gating) return gating;
     gating = new Promise((resolve) => {
       const el = document.createElement("div");
       el.className = "gate";
       el.innerHTML = `<div class="gate-card"><div class="gate-logo"></div><h1>小羊的書櫃</h1>
-        <p class="gate-text"></p><button class="btn primary gate-btn"></button><p class="gate-err" role="alert"></p></div>`;
+        <p class="gate-text"></p><button class="btn primary gate-btn"></button>
+        <button class="btn ghost gate-guest">以訪客身分進入</button>
+        <p class="gate-note">訪客也能看書、聽說書；用 Google 帳號登入的家人還可以下載書檔、使用後台。</p>
+        <p class="gate-err" role="alert"></p></div>`;
       const logo = document.querySelector(".logo-sheep");
       if (logo) el.querySelector(".gate-logo").append(logo.cloneNode(true));
       el.querySelector(".gate-text").textContent = text;
-      const btn = el.querySelector(".gate-btn"), err = el.querySelector(".gate-err");
+      const btn = el.querySelector(".gate-btn"), err = el.querySelector(".gate-err"), gbtn = el.querySelector(".gate-guest");
+      if (!allowGuest || !G.apiKey) { gbtn.remove(); el.querySelector(".gate-note").remove(); }
+      const done = (how) => { el.classList.add("bye"); setTimeout(() => el.remove(), 400); gating = null; resolve(how); };
       btn.textContent = label;
       btn.onclick = async () => {
         btn.disabled = true; err.textContent = "";
-        try { await requestToken(prompt); el.classList.add("bye"); setTimeout(() => el.remove(), 400); gating = null; resolve(); }
+        try { await requestToken(prompt); done("login"); }
         catch (e) { err.textContent = e.message; btn.disabled = false; }
       };
+      gbtn.onclick = () => done("guest");
       document.body.append(el);
     });
     return gating;
   }
-  const relogin = () => gate("登入過期了，點一下就能繼續。", "繼續");
+  // 登入過期：家人可以點一下續登，也可以改用訪客繼續看
+  const relogin = async () => {
+    const how = await gate("登入過期了，點一下就能繼續。", "繼續");
+    if (how === "guest") becomeGuest();
+  };
+  function becomeGuest() {
+    guest = true; store.set("guest", true);
+    tok = null; store.set("gtoken", null);
+    me = GUEST;
+  }
 
   async function call(action, extra = {}, retry = true) {
-    if (!valid(1)) await relogin();
+    if (!guest && !valid(1)) await relogin();
     const r = await fetch(G.gasUrl, {
       method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, // text/plain：不觸發 CORS 預檢
-      body: JSON.stringify({ action, token: tok.t, ...extra }),
+      body: JSON.stringify({ action, token: guest ? "" : tok.t, ...extra }),
     });
     if (!r.ok) throw new Error("連不到書櫃後端（" + r.status + "）");
     const j = await r.json();
     if (j.error) {
-      if (j.error === "auth" && retry) { tok.exp = 0; await relogin(); return call(action, extra, false); }
+      if (j.error === "auth" && retry && !guest) { tok.exp = 0; await relogin(); return call(action, extra, false); }
       const e = new Error(j.message); e.code = j.error; throw e;
     }
     return j;
@@ -119,10 +137,15 @@ const gdrive = (() => {
   async function driveGet(id, { headers = {}, query = "alt=media", silent = false, signal } = {}) {
     if (!id) throw new Error("在雲端硬碟找不到這個檔案");
     for (let i = 0; i < 2; i++) {
-      if (!valid(1)) { if (silent) throw new Error("not signed in"); await relogin(); }
-      const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + query, { headers: { ...headers, Authorization: "Bearer " + tok.t }, signal });
-      if (r.status === 401) { tok.exp = 0; if (silent) throw new Error("expired"); continue; }
-      if (r.status === 403 || r.status === 404) throw new Error("沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你");
+      if (!guest && !valid(1)) { if (silent) throw new Error("not signed in"); await relogin(); }
+      // 家人用自己的登入權限讀；訪客用 API 金鑰讀（書檔已設成「知道連結的人可檢視」，不帶登入資訊也不會觸發預檢）
+      const q = guest ? query + "&key=" + encodeURIComponent(G.apiKey) : query;
+      const auth = guest ? {} : { Authorization: "Bearer " + tok.t };
+      const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + q, { headers: { ...headers, ...auth }, signal });
+      if (r.status === 401 && !guest) { tok.exp = 0; if (silent) throw new Error("expired"); continue; }
+      if (r.status === 403 || r.status === 404) throw new Error(guest
+        ? "這本書還沒開放給訪客（請小羊在 Apps Script 執行 syncFileIds）"
+        : "沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你");
       if (!r.ok) throw new Error("讀取檔案失敗（" + r.status + "）");
       return r;
     }
@@ -164,19 +187,28 @@ const gdrive = (() => {
     async ready() {
       if (!G.clientId || !G.gasUrl) throw new Error("還沒設定 Google 用戶端 ID 或 Apps Script 網址（js/config.js）");
       await loadGis();
-      if (!valid(5)) await gate(tok ? "好久不見！點一下就能繼續看書。" : "這是小羊的私人書櫃，請用受邀的 Google 帳號登入。", "用 Google 帳號登入");
+      if (guest) return (me = GUEST); // 上次選了訪客，直接進來
+      if (!valid(5)) {
+        const how = await gate(tok ? "好久不見！點一下就能繼續看書。" : "歡迎來到小羊的書櫃！", "用 Google 帳號登入");
+        if (how === "guest") { becomeGuest(); return me; }
+      }
       for (;;) {
         try { me = (await call("me")).user; break; }
         catch (e) {
           if (e.code !== "denied") throw e;
           tok = null; store.set("gtoken", null);
-          await gate(e.message, "換一個帳號登入", "select_account");
+          const how = await gate(e.message, "換一個帳號登入", "select_account");
+          if (how === "guest") { becomeGuest(); return me; }
         }
       }
       tok.hint = me.email; store.set("gtoken", tok);
       return me;
     },
     user: () => me,
+    isGuest: () => guest,
+    canDownload: () => !guest, // 下載只給登入的家人
+    // 訪客改用 Google 帳號登入：清掉訪客記號重新整理，登入卡片就會出現
+    signIn() { store.set("guest", false); location.reload(); },
     async listBooks() {
       const { books } = await call("books");
       ids.clear();
@@ -237,6 +269,9 @@ export const api = {
   ready: () => backend.ready(),
   user: () => backend.user(),
   signOut: () => backend.signOut(),
+  signIn: () => backend.signIn && backend.signIn(),
+  isGuest: () => !!(backend.isGuest && backend.isGuest()),
+  canDownload: () => !backend.canDownload || backend.canDownload(),
   listBooks: () => backend.listBooks(),
   saveBook: (b) => backend.saveBook(b),
   pdfSource: (lib, p, onProgress) => backend.pdfSource(lib, p, onProgress),

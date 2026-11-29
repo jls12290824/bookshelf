@@ -383,6 +383,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gate-card h1 { font-family: var(--font-hand); font-weight: normal; font-size: 30px; margin: 4px 0 8px; }
 .gate-text { color: var(--ink-2); line-height: 1.8; margin: 0 0 18px; }
 .gate-btn { font-size: 17px; padding: 10px 22px; }
+.gate-guest { display: block; margin: 12px auto 0; font-size: 15px; padding: 7px 18px; }
+.gate-note { color: var(--ink-2); font-size: 13px; line-height: 1.7; margin: 14px 0 0; }
 .gate-err { min-height: 1.4em; color: #b5655a; font-size: 14px; margin: 12px 0 0; }
 @keyframes gateIn { from { opacity: 0; } }
 .me-user { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--ink-2); margin: -4px 0 14px; }
