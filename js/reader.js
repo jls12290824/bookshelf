@@ -47,7 +47,8 @@ export async function openReader(book, { mode = "book" } = {}) {
   if (current) current.close();
   const prefs = { theme: api.prefs.get("theme", "paper"), font: api.prefs.get("font", "kai"), size: api.prefs.get("fontSize", 100) };
   const title = h("div", { class: "r-title" }, h("strong", {}, book.title), h("span", { class: "r-where" }, ""));
-  const body = h("div", { class: "r-body" }, h("div", { class: "r-loading" }, h("div", { class: "r-spinner" }), "正在把書從書架上拿下來…"));
+  const loadMsg = h("span", {}, "正在把書從書架上拿下來…");
+  const body = h("div", { class: "r-body" }, h("div", { class: "r-loading" }, h("div", { class: "r-spinner" }), loadMsg));
   const bar = h("div", { class: "r-bar" });
   const side = h("aside", { class: "r-side", hidden: true });
   const progress = h("div", { class: "r-progress" }, h("span"));
@@ -66,6 +67,7 @@ export async function openReader(book, { mode = "book" } = {}) {
     if (pct != null) progress.firstChild.style.width = (pct * 100).toFixed(1) + "%";
   };
   ctl.setWhere = setWhere;
+  ctl.onLoad = (p) => { loadMsg.textContent = "正在把書從書架上拿下來… " + Math.round(p * 100) + "%"; };
 
   const onKey = (e) => {
     if (e.target.closest && e.target.closest("textarea,input")) return;
@@ -114,9 +116,9 @@ async function pdfReader(ctl) {
   await need("pdf");
   const lib = window.pdfjsLib;
   lib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
-  const src = await api.pdfSource(lib, ctl.book.file);
-  const task = lib.getDocument({ ...src, rangeChunkSize: 1 << 20, disableAutoFetch: true,
-    cMapUrl: PDFJS + "cmaps/", cMapPacked: true, standardFontDataUrl: PDFJS + "standard_fonts/" });
+  const src = await api.pdfSource(lib, ctl.book.file, ctl.onLoad);
+  const task = lib.getDocument({ rangeChunkSize: 1 << 20, disableAutoFetch: true,
+    cMapUrl: PDFJS + "cmaps/", cMapPacked: true, standardFontDataUrl: PDFJS + "standard_fonts/", ...src });
   ctl.cleanup.push(() => task.destroy());
   const doc = await task.promise;
   const n = doc.numPages;
@@ -247,7 +249,7 @@ async function pdfReader(ctl) {
 // ───────── EPUB
 async function epubReader(ctl) {
   await need("epub");
-  const buf = await api.fetchFile(ctl.book.file);
+  const buf = await api.fetchFile(ctl.book.file, ctl.onLoad);
   const book = ePub(buf);
   ctl.cleanup.push(() => book.destroy());
   // 直排書常標成右到左翻頁：一律改成橫排、左到右

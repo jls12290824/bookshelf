@@ -108,17 +108,30 @@ const gdrive = (() => {
   }
 
   // 讀雲端硬碟的檔案。silent：不跳登入卡片（封面用，失敗就畫手繪封面）
-  async function driveGet(id, { headers = {}, query = "alt=media", silent = false } = {}) {
+  async function driveGet(id, { headers = {}, query = "alt=media", silent = false, signal } = {}) {
     if (!id) throw new Error("在雲端硬碟找不到這個檔案");
     for (let i = 0; i < 2; i++) {
       if (!valid(1)) { if (silent) throw new Error("not signed in"); await relogin(); }
-      const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + query, { headers: { ...headers, Authorization: "Bearer " + tok.t } });
+      const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + query, { headers: { ...headers, Authorization: "Bearer " + tok.t }, signal });
       if (r.status === 401) { tok.exp = 0; if (silent) throw new Error("expired"); continue; }
       if (r.status === 403 || r.status === 404) throw new Error("沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你");
       if (!r.ok) throw new Error("讀取檔案失敗（" + r.status + "）");
       return r;
     }
     throw new Error("登入沒有成功");
+  }
+  // 把整個回應讀完，邊讀邊回報進度（onProgress 收到 0～1）
+  async function readAll(r, onProgress) {
+    const total = Number(r.headers.get("Content-Length")) || 0;
+    if (!r.body || !total || !onProgress) return new Uint8Array(await r.arrayBuffer());
+    const reader = r.body.getReader(), parts = []; let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      parts.push(value); got += value.length; onProgress(Math.min(got / total, 1));
+    }
+    const out = new Uint8Array(got); let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
   }
   const idOf = (path) => { const id = ids.get(path); if (!id) throw new Error("這本書的檔案還沒對應到雲端硬碟（請在 Apps Script 執行 syncFileIds）"); return id; };
 
@@ -169,30 +182,31 @@ const gdrive = (() => {
     async saveBook(book) { await call("save", { book }); },
     fileUrl() { return ""; },
     // PDF：先抓前 1MB，之後 pdf.js 要哪一段就抓哪一段，大檔也能很快翻開
-    async pdfSource(lib, path) {
-      const id = idOf(path), CHUNK = 1 << 20;
-      const { size } = await (await driveGet(id, { query: "fields=size" })).json();
-      const n = Number(size);
-      const first = new Uint8Array(await (await driveGet(id, { headers: { Range: `bytes=0-${Math.min(n, CHUNK) - 1}` } })).arrayBuffer());
-      if (n <= CHUNK) return { data: first };
+    // PDF：雲端硬碟每個請求都要等 3～4 秒才開始傳，但傳輸本身很快，
+    // 所以一般大小的書整本一次下載最快；超大的檔案（> 80MB）才改成分段讀取
+    async pdfSource(lib, path, onProgress) {
+      const id = idOf(path), BIG = 80e6, CHUNK = 4 << 20;
+      const ctrl = new AbortController();
+      const r = await driveGet(id, { signal: ctrl.signal });
+      const n = Number(r.headers.get("Content-Length")) || 0;
+      if (!n || n <= BIG) return { data: await readAll(r, onProgress) };
+      ctrl.abort();
+      const first = await readAll(await driveGet(id, { headers: { Range: `bytes=0-${CHUNK - 1}` } }));
       class DriveRange extends lib.PDFDataRangeTransport {
         requestDataRange(begin, end) {
           driveGet(id, { headers: { Range: `bytes=${begin}-${end - 1}` } }).then((r) => r.arrayBuffer())
             .then((b) => this.onDataRange(begin, new Uint8Array(b))).catch((e) => console.warn("PDF 片段讀取失敗", e));
         }
       }
-      return { range: new DriveRange(n, first) };
+      return { range: new DriveRange(n, first), rangeChunkSize: CHUNK };
     },
-    async fetchFile(path) { return (await driveGet(idOf(path))).arrayBuffer(); },
+    async fetchFile(path, onProgress) { return (await readAll(await driveGet(idOf(path)), onProgress)).buffer; },
     async fetchText(path) { try { return await (await driveGet(idOf(path))).text(); } catch { return ""; } },
     // 音檔：<audio> 沒辦法帶登入資訊，所以整個下載下來再播放（onProgress 回報 0～1）
     async mediaSrc(path, onProgress) {
       const r = await driveGet(idOf(path));
-      const total = Number(r.headers.get("Content-Length")) || 0;
-      if (!r.body || !total || !onProgress) return URL.createObjectURL(await r.blob());
-      const reader = r.body.getReader(), parts = []; let got = 0;
-      for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; onProgress(got / total); }
-      return URL.createObjectURL(new Blob(parts, { type: r.headers.get("Content-Type") || "audio/mpeg" }));
+      const type = r.headers.get("Content-Type") || "audio/mpeg";
+      return URL.createObjectURL(new Blob([await readAll(r, onProgress)], { type }));
     },
     coverUrl(b) { const id = b.cover && ids.get(b.cover); return id ? () => coverBlobUrl(id) : ""; },
     signOut() {
