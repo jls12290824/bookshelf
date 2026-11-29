@@ -1,10 +1,10 @@
-// 後台：書目清單與編輯
-import { api } from "./data.js?v=fecd32f473";
-import { CATEGORIES } from "./config.js?v=fecd32f473";
-import { coverEl } from "./covers.js?v=fecd32f473";
+// 後台：書目清單與編輯、上架新書、管理背景音樂
+import { api } from "./data.js?v=2d96e08e12";
+import { CATEGORIES } from "./config.js?v=2d96e08e12";
+import { coverEl } from "./covers.js?v=2d96e08e12";
 
 const $ = (s) => document.querySelector(s);
-let BOOKS = [], view = [], cur = null, dirty = false;
+let BOOKS = [], view = [], cur = null, dirty = false, busy = false;
 const SUBS = ["", "武俠", "奇幻", "科幻・懸疑", "愛情・青春"];
 
 function toast(msg) {
@@ -40,6 +40,7 @@ function list() {
 }
 
 function edit(id) {
+  if (busy) return toast("正在上傳，請等一下");
   if (dirty && !confirm("這本還沒儲存，確定要離開嗎？")) return;
   cur = { ...BOOKS.find((b) => b.id === id) }; dirty = false;
   document.querySelectorAll("#rows tr").forEach((tr) => tr.classList.toggle("on", tr.dataset.id === id));
@@ -103,7 +104,220 @@ async function init() {
     BOOKS = await api.listBooks();
   } catch (e) { $("#stats").textContent = "書目載入失敗：" + e.message; return; }
   ["q", "cat", "status"].forEach((id) => $("#" + id).addEventListener("input", list));
+  $("#btn-new").hidden = $("#btn-music").hidden = false;
+  $("#btn-new").onclick = newBook;
+  $("#btn-music").onclick = musicPanel;
   window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
   list();
 }
+
+// ───────── 上架新書
+const NEW_FOLDER = "新上架";
+const loaded = {};
+const loadScript = (src) => (loaded[src] ||= new Promise((ok, no) => {
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("載入元件失敗")); document.head.append(s);
+}));
+// 檔名「書名_作者.pdf」→ 拆出書名與作者
+function guessMeta(name) {
+  const base = name.replace(/\.[^.]+$/, "").replace(/^apk\.tw_/i, "").trim();
+  const m = base.match(/^(.+?)[_＿](.+)$/);
+  return m ? { title: m[1].trim(), author: m[2].trim() } : { title: base, author: "" };
+}
+// 沒給封面：PDF 拿第一頁、EPUB 拿書裡的封面圖
+async function autoCover(file) {
+  try {
+    if (/\.pdf$/i.test(file.name)) {
+      const P = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+      await loadScript(P + "pdf.min.js");
+      const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = P + "pdf.worker.min.js";
+      const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const page = await doc.getPage(1), v0 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 600 / v0.width });
+      const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      doc.destroy();
+      return await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+    }
+    if (/\.epub$/i.test(file.name)) {
+      await loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js");
+      await loadScript("https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js");
+      const book = window.ePub(await file.arrayBuffer());
+      await book.ready;
+      const url = await book.coverUrl();
+      const blob = url ? await (await fetch(url)).blob() : null;
+      book.destroy();
+      return blob;
+    }
+  } catch (e) { console.warn("產生封面失敗", e); }
+  return null;
+}
+
+function closeBtn() { return `<button type="button" class="btn small f-close" title="關閉">✕</button>`; }
+function bindClose(f) { f.querySelector(".f-close").onclick = () => { if (busy) return; if (dirty && !confirm("還沒儲存，確定要關閉嗎？")) return; dirty = false; f.hidden = true; cur = null; list(); }; }
+function bar(f) {
+  const el = f.querySelector(".up-progress"), fill = el.querySelector("i"), txt = el.querySelector("span");
+  return (label, p) => { el.hidden = false; txt.textContent = label + (p == null ? "" : " " + Math.round(p * 100) + "%"); fill.style.width = (p == null ? 100 : p * 100) + "%"; };
+}
+
+async function newBook() {
+  if (busy) return;
+  if (dirty && !confirm("這本還沒儲存，確定要離開嗎？")) return;
+  cur = null; dirty = false; list();
+  const f = $("#form"); f.hidden = false;
+  f.innerHTML = `
+    <div class="f-title"><h2>＋ 上架新書</h2>${closeBtn()}</div>
+    <label class="drop">書檔（PDF 或 EPUB）<input name="file" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" required></label>
+    <div class="f-head"><div class="fc new-cover"><span>封面</span></div>
+      <div class="cover-opts">
+        <label>書封圖片（可以不給，會自動用第一頁）<input name="cover" type="file" accept="image/*"></label>
+        <p class="hint">建議直式、寬 600px 左右的 JPG。</p>
+      </div></div>
+    <label>放到哪個資料夾<select name="folder"><option value="${NEW_FOLDER}">📥 ${NEW_FOLDER}（預設）</option></select></label>
+    <label>書名<input name="title" required></label>
+    <label>作者<input name="author"></label>
+    <div class="f-row">
+      <label>分類<select name="category">${CATEGORIES.map((c) => `<option>${c.name}</option>`).join("")}</select></label>
+      <label>子分類（小說用）<select name="sub">${SUBS.map((s) => `<option value="${s}">${s || "（無）"}</option>`).join("")}</select></label>
+    </div>
+    <div class="f-row">
+      <label>套書名稱<input name="series"></label>
+      <label>第幾集<input name="vol" type="number" min="1"></label>
+    </div>
+    <label>一句話推薦<input name="tagline" maxlength="40"></label>
+    <label>簡介<textarea name="desc" rows="6"></textarea></label>
+    <label>標籤（用逗號分隔）<input name="tags"></label>
+    <label class="check"><input type="checkbox" name="read"> 我讀過這本</label>
+    <div class="up-progress" hidden><i></i><span></span></div>
+    <div class="f-actions"><span></span><button class="btn primary">上架</button></div>`;
+  bindClose(f);
+  api.folders().then((fs) => fs.filter((n) => n !== NEW_FOLDER).forEach((n) => f.elements.folder.insertAdjacentHTML("beforeend", `<option>${esc(n)}</option>`))).catch(() => {});
+  let coverBlob = null, coverFromUser = false;
+  const showCover = (blob) => {
+    const box = f.querySelector(".new-cover");
+    box.innerHTML = blob ? `<img src="${URL.createObjectURL(blob)}" alt="">` : "<span>封面</span>";
+  };
+  f.oninput = () => (dirty = true);
+  f.elements.file.onchange = async () => {
+    const file = f.elements.file.files[0]; if (!file) return;
+    const g = guessMeta(file.name);
+    if (!f.elements.title.value) f.elements.title.value = g.title;
+    if (!f.elements.author.value) f.elements.author.value = g.author;
+    if (!coverFromUser) {
+      f.querySelector(".new-cover").innerHTML = "<span>封面產生中…</span>";
+      coverBlob = await autoCover(file); showCover(coverBlob);
+    }
+  };
+  f.elements.cover.onchange = () => {
+    const c = f.elements.cover.files[0]; coverFromUser = !!c;
+    if (c) { coverBlob = c; showCover(c); }
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const file = f.elements.file.files[0];
+    if (!file) return toast("請先選書檔");
+    if (!/\.(pdf|epub)$/i.test(file.name)) return toast("只能上架 PDF 或 EPUB");
+    const el = f.elements, show = bar(f), btn = f.querySelector(".f-actions .btn");
+    busy = true; btn.disabled = true;
+    try {
+      show("上傳書檔", 0);
+      const up = await api.uploadFile(file, el.folder.value, file.name, (p) => show("上傳書檔", p));
+      let cov = null;
+      if (coverBlob) {
+        show("上傳封面", 0);
+        const ext = (coverBlob.type || "").includes("png") ? ".png" : (coverBlob.type || "").includes("webp") ? ".webp" : ".jpg";
+        const tmp = new File([coverBlob], "upload-" + Date.now() + ext, { type: coverBlob.type || "image/jpeg" });
+        cov = await api.uploadFile(tmp, "_網站資料/covers", tmp.name, (p) => show("上傳封面", p));
+      }
+      show("建立書籍資料", null);
+      const book = await api.addBook({
+        title: el.title.value.trim(), author: el.author.value.trim(), category: el.category.value, sub: el.sub.value,
+        series: el.series.value.trim(), vol: el.vol.value ? +el.vol.value : null, tagline: el.tagline.value.trim(), desc: el.desc.value.trim(),
+        tags: el.tags.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean), read: el.read.checked,
+        descStatus: el.desc.value.trim() ? "已確認" : "AI初稿",
+        file: up.path, fileId: up.id, coverId: cov ? cov.id : "", coverUpload: cov ? cov.path : "", coverSource: coverFromUser ? "上傳" : cov ? "自動產生" : "",
+      });
+      dirty = false; busy = false;
+      BOOKS = await api.listBooks(); // 重新讀一次，新書的檔案對應才會進來
+      toast("《" + book.title + "》上架完成 🎉");
+      $("#q").value = ""; $("#cat").value = ""; $("#status").value = "";
+      list(); edit(book.id);
+      document.querySelector(`#rows tr[data-id="${book.id}"]`)?.scrollIntoView({ block: "nearest" });
+    } catch (err) {
+      busy = false; btn.disabled = false;
+      show("失敗：" + err.message, null); f.querySelector(".up-progress").classList.add("err");
+      toast("上架失敗：" + err.message);
+    }
+  };
+}
+
+// ───────── 背景音樂（純音樂）
+async function musicPanel() {
+  if (busy) return;
+  if (dirty && !confirm("這本還沒儲存，確定要離開嗎？")) return;
+  cur = null; dirty = false; list();
+  const f = $("#form"); f.hidden = false;
+  f.innerHTML = `<div class="f-title"><h2>🎹 背景音樂</h2>${closeBtn()}</div>
+    <p class="hint">前台右上角「環境音 → 純音樂」會列出打勾上架的曲子，依照這裡的順序循環播放。</p>
+    <div class="m-list"><p class="hint">讀取中…</p></div>
+    <h3 class="m-sub">＋ 上傳新音樂</h3>
+    <label>音樂檔（MP3、M4A…）<input name="mfile" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav"></label>
+    <label>名稱<input name="mname" placeholder="例如：Lost Stars"></label>
+    <div class="up-progress" hidden><i></i><span></span></div>
+    <div class="f-actions"><span></span><button class="btn primary">上傳</button></div>`;
+  bindClose(f);
+  const preview = new Audio();
+  const render = async () => {
+    const box = f.querySelector(".m-list");
+    let list;
+    try { list = await api.listMusic(); } catch (e) { box.innerHTML = `<p class="hint">讀取失敗：${esc(e.message)}</p>`; return; }
+    if (!list.length) { box.innerHTML = `<p class="hint">還沒有音樂。</p>`; return; }
+    box.innerHTML = "";
+    list.forEach((m) => {
+      const row = document.createElement("div"); row.className = "m-row";
+      row.innerHTML = `<button type="button" class="btn small m-play" title="試聽">▶</button>
+        <input class="m-name" value="${esc(m.name)}"><label class="check"><input type="checkbox" class="m-on" ${m.on !== false ? "checked" : ""}> 上架</label>
+        <button type="button" class="btn small m-save">儲存</button>`;
+      const play = row.querySelector(".m-play");
+      play.onclick = () => {
+        if (!preview.paused && preview.dataset.id === m.id) { preview.pause(); play.textContent = "▶"; return; }
+        f.querySelectorAll(".m-play").forEach((b) => (b.textContent = "▶"));
+        preview.src = api.musicSrc(m); preview.dataset.id = m.id; preview.play().catch(() => toast("播放失敗")); play.textContent = "❚❚";
+      };
+      row.querySelector(".m-save").onclick = async () => {
+        try { await api.saveMusic({ id: m.id, name: row.querySelector(".m-name").value.trim(), on: row.querySelector(".m-on").checked }); toast("已儲存 ✓"); }
+        catch (e) { toast("儲存失敗：" + e.message); }
+      };
+      box.append(row);
+    });
+  };
+  render();
+  f.elements.mfile.onchange = () => {
+    const file = f.elements.mfile.files[0];
+    if (file && !f.elements.mname.value) f.elements.mname.value = file.name.replace(/\.[^.]+$/, "");
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const file = f.elements.mfile.files[0], name = f.elements.mname.value.trim();
+    if (!file) return toast("請先選音樂檔");
+    if (!name) return toast("請填名稱");
+    const show = bar(f), btn = f.querySelector(".f-actions .btn");
+    busy = true; btn.disabled = true;
+    try {
+      const ext = (file.name.match(/\.[^.]+$/) || [".mp3"])[0];
+      const safe = name.replace(/[\\/:*?"<>|]/g, "_") + ext;
+      show("上傳音樂", 0);
+      const up = await api.uploadFile(file, "_網站資料/music", safe, (p) => show("上傳音樂", p));
+      show("寫入清單", null);
+      await api.addMusic({ name, file: up.path, fileId: up.id, on: true });
+      toast("「" + name + "」上架完成 🎶");
+      f.elements.mfile.value = ""; f.elements.mname.value = ""; f.querySelector(".up-progress").hidden = true;
+      render();
+    } catch (err) {
+      show("失敗：" + err.message, null); toast("上傳失敗：" + err.message);
+    } finally { busy = false; btn.disabled = false; }
+  };
+  const obs = new MutationObserver(() => { if (!f.querySelector(".m-list")) { preview.pause(); obs.disconnect(); } });
+  obs.observe(f, { childList: true });
+}
+
 init();

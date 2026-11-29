@@ -1,5 +1,5 @@
 // 音效全部用 Web Audio 即時合成：紙張摩擦、抽書、翻頁、鉛筆，以及環境音
-import { api } from "./data.js?v=fecd32f473";
+import { api } from "./data.js?v=2d96e08e12";
 
 let ctx, master, ambBus;
 let muted = api.prefs.get("muted", false);
@@ -112,6 +112,8 @@ function loop(color, filters, gain) {
 export function setAmbient(name) {
   const c = ac(); stopAmbient(); ambName = name; api.prefs.set("ambient", name);
   ambBus.gain.cancelScheduledValues(c.currentTime);
+  if (name.startsWith("music:")) { ambBus.gain.value = 0; playMusic(name.slice(6)); return; }
+  stopMusic();
   if (name === "off") { ambBus.gain.value = 0; return; }
   ambBus.gain.setValueAtTime(0, c.currentTime); ambBus.gain.linearRampToValueAtTime(1, c.currentTime + 2);
   if (name === "rain") {
@@ -139,9 +141,56 @@ export function setAmbient(name) {
 }
 export const ambientName = () => ambName;
 
+// ── 純音樂：用 <audio> 串流播放（手機鎖螢幕也比較不會斷），一首播完接下一首，整份清單循環
+let music = null, musicList = [], musicHeld = false, fadeTimer = null;
+const MUSIC_VOL = 0.6;
+export async function loadMusic() {
+  try { musicList = (await api.listMusic()).filter((m) => m.on !== false && api.musicSrc(m)); } catch { musicList = []; }
+  return musicList;
+}
+export const musicTracks = () => musicList;
+function player() {
+  if (!music) {
+    music = new Audio(); music.preload = "auto";
+    music.onended = () => { // 下一首
+      const i = musicList.findIndex((m) => "music:" + m.id === ambName);
+      const next = musicList[(i + 1) % musicList.length];
+      if (next) { ambName = "music:" + next.id; api.prefs.set("ambient", ambName); playMusic(next.id); }
+    };
+  }
+  music.muted = muted;
+  return music;
+}
+function fadeTo(v, ms, then) {
+  clearInterval(fadeTimer);
+  const a = player(), from = a.volume, t0 = performance.now();
+  fadeTimer = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    a.volume = Math.max(0, Math.min(1, from + (v - from) * k));
+    if (k >= 1) { clearInterval(fadeTimer); then && then(); }
+  }, 50);
+}
+function playMusic(id) {
+  const m = musicList.find((x) => x.id === id);
+  if (!m) return;
+  const a = player(), src = api.musicSrc(m);
+  if (a.dataset.id !== id) { a.src = src; a.dataset.id = id; a.volume = 0; }
+  if (musicHeld) return;
+  a.play().then(() => fadeTo(MUSIC_VOL, 1500)).catch(() => {});
+}
+function stopMusic() { if (music && !music.paused) fadeTo(0, 400, () => music.pause()); }
+export const nowPlaying = () => (ambName.startsWith("music:") ? musicList.find((m) => "music:" + m.id === ambName) : null);
+// 小羊說書播放時，先把背景音樂暫停；說書停了再接著播
+export function holdMusic(on) {
+  musicHeld = on;
+  if (!music || !ambName.startsWith("music:")) return;
+  if (on) stopMusic(); else playMusic(ambName.slice(6));
+}
+
 export function setMuted(m) {
   muted = m; api.prefs.set("muted", m);
   if (ctx) master.gain.setTargetAtTime(m ? 0 : VOL, ctx.currentTime, 0.05);
+  if (music) music.muted = m;
 }
 export const isMuted = () => muted;
 // 瀏覽器規定要使用者互動後才能出聲

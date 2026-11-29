@@ -40,3 +40,22 @@
   .admin-list { max-height: none; }
   .admin-list td:nth-child(4), .admin-list th:nth-child(4), .admin-list td:nth-child(6), .admin-list th:nth-child(6) { display: none; }
 }
+
+/* ── 上架新書／背景音樂 */
+.f-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.f-title h2 { font-family: var(--font-hand); font-weight: normal; margin: 0; font-size: 24px; }
+.f-close { padding: 2px 10px; }
+.admin-form .drop input[type=file] { padding: 14px 10px; border-style: dashed; background: #fff8ec; }
+.new-cover { width: 90px; aspect-ratio: 2 / 3; display: grid; place-items: center; border: 1.6px dashed rgba(63, 51, 40, .5); border-radius: 4px; background: #fff8ec; overflow: hidden; font-size: 12px; color: var(--ink-3); text-align: center; }
+.new-cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover-opts { display: grid; gap: 4px; }
+.admin-form .hint { margin: 0; font-size: 13px; color: var(--ink-3); }
+.up-progress { position: relative; height: 26px; border: 1.6px solid var(--line); border-radius: 99px; overflow: hidden; background: #fffdf8; }
+.up-progress i { position: absolute; inset: 0 auto 0 0; width: 0; background: #d9e4c3; transition: width .2s; }
+.up-progress span { position: relative; display: block; text-align: center; line-height: 23px; font-size: 13px; }
+.up-progress.err i { background: #f2c4b8; }
+.m-list { display: grid; gap: 8px; }
+.m-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+.m-row .check { white-space: nowrap; }
+.m-sub { font-family: var(--font-hand); font-weight: normal; font-size: 19px; margin: 10px 0 0; border-top: 1.5px dashed rgba(63, 51, 40, .35); padding-top: 12px; }
+.btn:disabled { opacity: .55; pointer-events: none; }

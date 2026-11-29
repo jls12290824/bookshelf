@@ -393,3 +393,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .cover.is-loading img { opacity: 0; }
 .cover img { transition: opacity .35s; }
 @keyframes coverWait { to { background-position: -300% 0; } }
+
+/* ── 純音樂清單 */
+.ambient-menu .amb-music { display: flex; justify-content: space-between; align-items: center; }
+.ambient-menu .caret { transition: transform .2s; display: inline-block; }
+.ambient-menu.open .caret { transform: rotate(90deg); }
+.music-list { display: grid; gap: 2px; margin: 0 0 2px 14px; padding-left: 8px; border-left: 2px dashed var(--line); max-height: 40vh; overflow: auto; }
+.music-list button { font-size: .95em; }
+.music-empty { margin: 4px 10px; color: var(--ink-2, #8a7a6a); font-size: .9em; }
+.ambient-menu:has(.music-list:not([hidden])) { min-width: 190px; }
+.music-list button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }

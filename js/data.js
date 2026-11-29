@@ -1,5 +1,5 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=fecd32f473";
+import { CONFIG } from "./config.js?v=2d96e08e12";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -9,6 +9,14 @@ function saveAs(url, name) {
   a.href = url; a.download = name; a.rel = "noopener"; a.style.display = "none";
   document.body.append(a); a.click(); a.remove();
 }
+// 把一段檔案轉成 base64（上傳用）
+const toBase64 = (blob) => new Promise((ok, no) => {
+  const fr = new FileReader();
+  fr.onload = () => ok(String(fr.result).split(",")[1] || "");
+  fr.onerror = () => no(new Error("讀不到這個檔案"));
+  fr.readAsDataURL(blob);
+});
+const joinPath = (folder, name) => [String(folder || "").split("/").filter(Boolean).join("/"), name].filter(Boolean).join("/");
 const store = {
   get(key, fallback) {
     try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
@@ -39,8 +47,37 @@ const local = {
   async mediaSrc(path) { return this.fileUrl(path); },
   async download(path) { saveAs(this.fileUrl(path), fileName(path)); },
   coverUrl(b) { return b.cover ? this.fileUrl(b.cover) : ""; },
+  async listMusic() { const r = await fetch("/api/music"); return r.ok ? r.json() : []; },
+  musicSrc(m) { return this.fileUrl(m.file); },
+  // ── 後台上架（本機版：直接寫進電腦裡的書櫃資料夾）
+  async folders() { return (await fetch("/api/folders")).json(); },
+  uploadFile(file, folder, name, onProgress) {
+    const path = joinPath(folder, name);
+    return new Promise((ok, no) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", "/api/upload?path=" + encodeURIComponent(path));
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress && onProgress(e.loaded / e.total);
+      x.onload = () => {
+        if (x.status === 409) { const e = new Error("這個資料夾已經有同名檔案：" + name); e.code = "dup"; return no(e); }
+        x.status < 300 ? ok({ path, id: "" }) : no(new Error("上傳失敗（" + x.status + "）"));
+      };
+      x.onerror = () => no(new Error("上傳失敗，請檢查網路"));
+      x.send(file);
+    });
+  },
+  async addBook(book) { return postJson("/api/books", book); },
+  async addMusic(m) { return postJson("/api/music", m); },
+  async saveMusic(m) {
+    const r = await fetch("/api/music/" + m.id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
+    if (!r.ok) throw new Error("儲存失敗"); return r.json();
+  },
   signOut() {},
 };
+async function postJson(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "儲存失敗"); return j;
+}
 
 // ───────── Google：Google 帳號登入 → Apps Script 給書目 → 用自己的權限直接讀雲端硬碟的書檔
 const gdrive = (() => {
@@ -48,6 +85,7 @@ const gdrive = (() => {
   const DRIVE = "https://www.googleapis.com/drive/v3/files/";
   const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.readonly";
   let tok = store.get("gtoken", null); // { t, exp, hint }
+  let musicList = null;
   let guest = store.get("guest", false); // 訪客：不登入，用 API 金鑰讀「知道連結的人可檢視」的書檔
   const GUEST = { email: "", name: "訪客", role: "訪客" };
   let me = null;
@@ -210,7 +248,8 @@ const gdrive = (() => {
     // 訪客改用 Google 帳號登入：清掉訪客記號重新整理，登入卡片就會出現
     signIn() { store.set("guest", false); location.reload(); },
     async listBooks() {
-      const { books } = await call("books");
+      const { books, music } = await call("books");
+      musicList = music || [];
       ids.clear();
       books.forEach((b) => {
         const m = b.ids || {};
@@ -220,6 +259,25 @@ const gdrive = (() => {
       return books;
     },
     async saveBook(book) { await call("save", { book }); },
+    async listMusic() { return musicList || (musicList = (await call("music")).music || []); },
+    // 音樂檔已設成「知道連結的人可檢視」，用 API 金鑰直接串流，邊下載邊播
+    musicSrc(m) { return m.fileId ? DRIVE + encodeURIComponent(m.fileId) + "?alt=media&key=" + encodeURIComponent(G.apiKey) : ""; },
+    // ── 後台上架：檔案切成 4MB 一段交給 Apps Script，再轉存到雲端硬碟
+    async folders() { return (await call("folders")).folders; },
+    async uploadFile(file, folder, name, onProgress) {
+      const CHUNK = 4 << 20; // 必須是 256KB 的倍數
+      const st = await call("uploadStart", { folder, name, mime: file.type || "application/octet-stream", size: file.size });
+      for (let at = 0; ; ) {
+        const part = file.slice(at, at + CHUNK);
+        const r = await call("uploadChunk", { session: st.session, start: at, total: file.size, data: await toBase64(part) });
+        at += part.size; onProgress && onProgress(at / file.size);
+        if (r.done) return { path: st.path, id: r.id };
+        if (at >= file.size) throw new Error("上傳沒有完成，請再試一次");
+      }
+    },
+    async addBook(book) { return (await call("addBook", { book })).book; },
+    async addMusic(m) { const x = (await call("addMusic", { music: m })).music; musicList = null; return x; },
+    async saveMusic(m) { const x = (await call("saveMusic", { music: m })).music; musicList = null; return x; },
     fileUrl() { return ""; },
     // PDF：先抓前 1MB，之後 pdf.js 要哪一段就抓哪一段，大檔也能很快翻開
     // PDF：雲端硬碟每個請求都要等 3～4 秒才開始傳，但傳輸本身很快，
@@ -282,6 +340,13 @@ export const api = {
   mediaSrc: (p, onProgress) => backend.mediaSrc(p, onProgress),
   // 本機：網址字串；Google：一個「需要時才去下載」的函式
   coverUrl: (b) => backend.coverUrl(b),
+  listMusic: () => backend.listMusic(),
+  musicSrc: (m) => backend.musicSrc(m),
+  folders: () => backend.folders(),
+  uploadFile: (file, folder, name, onProgress) => backend.uploadFile(file, folder, name, onProgress),
+  addBook: (b) => backend.addBook(b),
+  addMusic: (m) => backend.addMusic(m),
+  saveMusic: (m) => backend.saveMusic(m),
 
   // 個人資料（閱讀進度、書籤筆記、讀過、最愛）：先存在本機，部署後同步到雲端
   progress: {

@@ -1,6 +1,6 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=fecd32f473";
-import { sfx } from "./sound.js?v=fecd32f473";
+import { api } from "./data.js?v=2d96e08e12";
+import { sfx, holdMusic } from "./sound.js?v=2d96e08e12";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -392,8 +392,8 @@ async function audioReader(ctl) {
   audio.playbackRate = rates[ri];
   rateBtn.onclick = () => { ri = (ri + 1) % rates.length; api.prefs.set("audioRate", ri); audio.playbackRate = rates[ri]; rateBtn.textContent = rates[ri] + "×"; };
   playBtn.onclick = () => (audio.paused ? audio.play() : audio.pause());
-  audio.onplay = () => { playBtn.textContent = "❚❚"; playBtn.classList.add("on"); };
-  audio.onpause = () => { playBtn.textContent = "▶"; playBtn.classList.remove("on"); };
+  audio.onplay = () => { playBtn.textContent = "❚❚"; playBtn.classList.add("on"); holdMusic(true); };
+  audio.onpause = () => { playBtn.textContent = "▶"; playBtn.classList.remove("on"); holdMusic(false); };
   audio.onloadedmetadata = () => { tAll.textContent = fmtTime(audio.duration); if (saved && saved.time) audio.currentTime = saved.time; };
   const save = debounce(() => api.progress.set(b.id + ":audio", { time: audio.currentTime, pct: audio.currentTime / (audio.duration || 1) }), 1000);
   audio.ontimeupdate = () => {
@@ -403,7 +403,7 @@ async function audioReader(ctl) {
   };
   seek.oninput = () => audio.duration && (audio.currentTime = (seek.value / 1000) * audio.duration);
   let closed = false;
-  ctl.cleanup.push(() => { closed = true; audio.pause(); if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src); audio.removeAttribute("src"); });
+  ctl.cleanup.push(() => { closed = true; audio.pause(); holdMusic(false); if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src); audio.removeAttribute("src"); });
   // 音檔來源（Google 版要先下載，顯示進度）
   playBtn.disabled = true;
   api.mediaSrc(b.audio, (p) => (tAll.textContent = "下載 " + Math.round(p * 100) + "%")).then((src) => {

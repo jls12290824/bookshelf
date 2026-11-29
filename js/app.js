@@ -1,8 +1,8 @@
-import { api } from "./data.js?v=fecd32f473";
-import { CATEGORIES, catOf } from "./config.js?v=fecd32f473";
-import { coverEl } from "./covers.js?v=fecd32f473";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName } from "./sound.js?v=fecd32f473";
-import { openReader } from "./reader.js?v=fecd32f473";
+import { api } from "./data.js?v=2d96e08e12";
+import { CATEGORIES, catOf } from "./config.js?v=2d96e08e12";
+import { coverEl } from "./covers.js?v=2d96e08e12";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=2d96e08e12";
+import { openReader } from "./reader.js?v=2d96e08e12";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -349,12 +349,28 @@ function setupTools() {
   soundBtn.onclick = () => { unlockAudio(); setMuted(!isMuted()); syncSound(); if (!isMuted()) sfx.pop(); };
 
   const menu = $("#ambient-menu"), ambBtn = $("#btn-ambient");
-  const syncAmb = () => { ambBtn.classList.toggle("active", ambientName() !== "off");
-    menu.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.amb === ambientName())); };
-  ambBtn.onclick = (e) => { e.stopPropagation(); unlockAudio(); menu.hidden = !menu.hidden; sfx.pop(); syncAmb(); };
+  const mlist = $("#music-list");
+  const syncAmb = () => {
+    const cur = ambientName();
+    ambBtn.classList.toggle("active", cur !== "off");
+    const np = nowPlaying();
+    ambBtn.title = np ? "正在播放：" + np.name : "環境音";
+    menu.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.amb === cur || (b.dataset.amb === "music" && cur.startsWith("music:"))));
+  };
+  // 純音樂清單：點「純音樂」展開，再點一首就開始播
+  const fillMusic = () => {
+    const list = musicTracks();
+    mlist.replaceChildren(...(list.length ? list.map((m) => h("button", { "data-amb": "music:" + m.id }, "♪ " + m.name))
+      : [h("p", { class: "music-empty" }, "還沒有上架的音樂")]));
+  };
+  ambBtn.onclick = (e) => { e.stopPropagation(); unlockAudio(); menu.hidden = !menu.hidden; sfx.pop(); if (!menu.hidden) { mlist.hidden = !ambientName().startsWith("music:"); fillMusic(); } syncAmb(); };
   menu.onclick = (e) => {
+    e.stopPropagation();
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.amb === "music") { fillMusic(); mlist.hidden = !mlist.hidden; menu.classList.toggle("open", !mlist.hidden); sfx.pop(); syncAmb(); return; }
     setAmbient(b.dataset.amb); menu.hidden = true; syncAmb();
+    const np = nowPlaying();
+    if (np) toast("🎹 正在播放：" + np.name);
     if (b.dataset.amb !== "off" && isMuted()) toast("音效目前是關閉的，按右上角喇叭打開就聽得到");
   };
   document.addEventListener("click", () => (menu.hidden = true));
@@ -380,6 +396,7 @@ function setupTools() {
   });
   // 第一次互動時解鎖音訊並恢復環境音
   const first = () => {
+    interacted = true;
     unlockAudio();
     const amb = api.prefs.get("ambient", "off");
     if (amb !== "off") { setAmbient(amb); syncAmb(); }
@@ -388,11 +405,16 @@ function setupTools() {
   document.addEventListener("click", first, true); // 手機只有 click 才算數，pointerdown 解不了鎖
 }
 
+let interacted = false;
 async function init() {
   setupTools();
   try {
     await api.ready();
     BOOKS = await api.listBooks();
+    loadMusic().then(() => { // 上次選的是純音樂、而且已經點過畫面：清單到了就接著播
+      const amb = api.prefs.get("ambient", "off");
+      if (amb.startsWith("music:") && interacted) setAmbient(amb);
+    });
   } catch (e) {
     $("#view").append(h("p", { class: "empty" }, "書目載入失敗：" + e.message));
     return;
