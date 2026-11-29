@@ -1,5 +1,5 @@
 // 音效全部用 Web Audio 即時合成：紙張摩擦、抽書、翻頁、鉛筆，以及環境音
-import { api } from "./data.js?v=280ac01af4";
+import { api } from "./data.js?v=2424ae084e";
 
 let ctx, master, ambBus;
 let muted = api.prefs.get("muted", false);
@@ -16,7 +16,8 @@ function ac() {
     ambBus.gain.value = 0;
     ambBus.connect(master);
   }
-  if (ctx.state === "suspended") ctx.resume();
+  // iOS 切到別的 App 再回來會變成 "interrupted"，所以只要不是 running 就叫醒
+  if (ctx.state !== "running") ctx.resume().catch(() => {});
   return ctx;
 }
 
@@ -144,4 +145,25 @@ export function setMuted(m) {
 }
 export const isMuted = () => muted;
 // 瀏覽器規定要使用者互動後才能出聲
-export function unlockAudio() { ac(); }
+export function unlockAudio() {
+  const c = ac();
+  if (c.state === "running") return;
+  // 舊版 iOS 要在點擊當下真的播一個聲音才算解鎖：播一個極短的無聲片段
+  const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050);
+  src.connect(c.destination); src.start(0);
+}
+
+// iPhone：讓音效走「媒體」聲道，側邊靜音鍵打開時也聽得到（iOS 17 以上支援）
+try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+
+// 手機的解鎖只認 touchend / click（不認 pointerdown），而且第一次可能失敗，
+// 所以每次點擊都檢查，直到音訊真的開始運作為止
+const tryUnlock = () => {
+  unlockAudio();
+  if (ctx && ctx.state === "running") ["touchend", "click", "keydown"].forEach((t) => document.removeEventListener(t, tryUnlock, true));
+};
+["touchend", "click", "keydown"].forEach((t) => document.addEventListener(t, tryUnlock, true));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !ctx || ctx.state === "running") return;
+  ["touchend", "click", "keydown"].forEach((t) => document.addEventListener(t, tryUnlock, true)); // 回到頁面後再點一下就恢復
+});

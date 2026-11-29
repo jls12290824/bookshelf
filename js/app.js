@@ -1,8 +1,8 @@
-import { api } from "./data.js?v=280ac01af4";
-import { CATEGORIES, catOf } from "./config.js?v=280ac01af4";
-import { coverEl } from "./covers.js?v=280ac01af4";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName } from "./sound.js?v=280ac01af4";
-import { openReader } from "./reader.js?v=280ac01af4";
+import { api } from "./data.js?v=2424ae084e";
+import { CATEGORIES, catOf } from "./config.js?v=2424ae084e";
+import { coverEl } from "./covers.js?v=2424ae084e";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName } from "./sound.js?v=2424ae084e";
+import { openReader } from "./reader.js?v=2424ae084e";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -101,7 +101,10 @@ function renderChips(active) {
   const mk = (label, href, key) => h("a", { class: "chip" + (active === key ? " on" : ""), href, onclick: () => sfx.pencil() }, label);
   chips.append(mk("📚 全部書架", "#/", "home"), mk("🔖 我的書", "#/me", "me"));
   CATEGORIES.forEach((c) => chips.append(mk(`${c.icon} ${c.name}`, "#/c/" + encodeURIComponent(c.name), c.name)));
-  const on = chips.querySelector(".on"); on && on.scrollIntoView({ inline: "nearest", block: "nearest" });
+  // 手機上分類是一列可以左右滑的：把目前的分類捲到中間，左右兩邊有東西時淡出提示
+  const on = chips.querySelector(".on");
+  if (on && chips.scrollWidth > chips.clientWidth) chips.scrollLeft = on.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
+  syncChipFade();
 }
 
 function sectionHead(icon, title, color, sub, link) {
@@ -239,6 +242,16 @@ function openDetail(id, fromEl) {
   const readBtn = h("button", { class: "btn ghost", onclick: () => {
     const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil();
     readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
+  const dlLabel = "⬇ 下載" + (b.format && b.format !== "AUDIO" ? " " + b.format : "");
+  const dlBtn = b.file ? h("button", { class: "btn ghost", title: "把書檔存到這台裝置", onclick: async () => {
+    if (dlBtn.disabled) return;
+    dlBtn.disabled = true; sfx.pop(); dlBtn.textContent = "下載中…";
+    try {
+      await api.download(b.file, (p) => (dlBtn.textContent = "下載中 " + Math.round(p * 100) + "%"));
+      dlBtn.textContent = "✓ 已下載";
+    } catch (e) { dlBtn.textContent = "下載失敗"; dlBtn.title = e.message; }
+    setTimeout(() => { dlBtn.textContent = dlLabel; dlBtn.disabled = false; }, 2500);
+  } }, dlLabel) : null;
 
   const coverBox = coverEl(b, api.coverUrl(b));
   const page = h("div", { class: "detail-page right" },
@@ -254,7 +267,7 @@ function openDetail(id, fromEl) {
     h("div", { class: "detail-actions" },
       canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
       b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
-      favBtn, readBtn),
+      favBtn, readBtn, dlBtn),
     vols.length > 1 ? h("div", { class: "vols" },
       h("div", { class: "vols-title" }, `${b.series}・共 ${vols.length} 集`),
       h("div", { class: "vols-row" }, vols.map((x) => h("button", {
@@ -317,7 +330,15 @@ function route(keepScroll) {
   if (bid && BY_ID[bid] && !detailOpen) openDetail(bid, null);
 }
 
+function syncChipFade() {
+  const c = $("#chips"), max = c.scrollWidth - c.clientWidth;
+  c.classList.toggle("fade-l", max > 2 && c.scrollLeft > 2);
+  c.classList.toggle("fade-r", max > 2 && c.scrollLeft < max - 2);
+}
+
 function setupTools() {
+  $("#chips").addEventListener("scroll", syncChipFade, { passive: true });
+  window.addEventListener("resize", syncChipFade);
   const soundBtn = $("#btn-sound");
   const syncSound = () => soundBtn.classList.toggle("muted", isMuted());
   syncSound();
@@ -358,9 +379,9 @@ function setupTools() {
     unlockAudio();
     const amb = api.prefs.get("ambient", "off");
     if (amb !== "off") { setAmbient(amb); syncAmb(); }
-    document.removeEventListener("pointerdown", first);
+    document.removeEventListener("click", first, true);
   };
-  document.addEventListener("pointerdown", first);
+  document.addEventListener("click", first, true); // 手機只有 click 才算數，pointerdown 解不了鎖
 }
 
 async function init() {

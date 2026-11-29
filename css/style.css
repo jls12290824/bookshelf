@@ -70,10 +70,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ambient-menu button:hover, .ambient-menu button.on { background: #f3dfc4; }
 
 /* ── 分類標籤 */
+/* 全部分類都顯示出來：放不下就換行，不會被切到 */
 .chips {
-  display: flex; gap: 8px; overflow-x: auto; padding: 14px clamp(14px, 4vw, 40px) 6px; scrollbar-width: none;
+  display: flex; flex-wrap: wrap; gap: 8px; padding: 14px clamp(14px, 4vw, 40px) 6px; max-width: 1400px; margin: 0 auto;
 }
-.chips::-webkit-scrollbar { display: none; }
 .chip {
   flex: none; text-decoration: none; padding: 4px 14px; border: 1.8px solid var(--line); border-radius: var(--sketch);
   background: var(--paper-2); font-size: 15px; transition: transform .15s, background .15s; white-space: nowrap;
@@ -100,7 +100,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pick-title { color: var(--ink-2); font-size: 14px; }
 
 /* ── 區塊標題 */
-.sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 30px 0 6px; }
+.sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 6px; }
 .sec-title { position: relative; margin: 0; font-family: var(--font-hand); font-weight: normal; font-size: 27px; display: flex; align-items: center; gap: 8px; }
 .sec-icon { font-size: 24px; }
 .squiggle { position: absolute; left: 34px; bottom: -8px; width: calc(100% - 30px); height: 10px; }
@@ -112,7 +112,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ── 書架 */
 .shelf { position: relative; margin-top: 4px; }
 .shelf-books {
-  display: flex; align-items: flex-end; gap: clamp(14px, 2vw, 26px); padding: 34px 18px 0; min-height: calc(var(--book-h) + 40px);
+  /* 上方留 58px：書被指到時會往上浮，書名小紙條在書的上面，橫向捲動的容器會把超出的部分切掉 */
+  display: flex; align-items: flex-end; gap: clamp(14px, 2vw, 26px); padding: 58px 18px 0; min-height: calc(var(--book-h) + 64px);
   overflow-x: auto; overflow-y: visible; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #d6bf9f transparent;
 }
 .plank { display: block; width: 100%; height: 30px; margin-top: -6px; position: relative; z-index: 1; }
@@ -156,6 +157,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; transition: .2s; z-index: 4;
 }
 .book:hover .book-tip, .book:focus-visible .book-tip { opacity: 1; transform: translate(-50%, 0) rotate(-2deg); }
+/* 最左、最右的書：紙條往內對齊，不然會超出書架被切掉 */
+.shelf-books .book:first-child .book-tip { left: 0; transform: translate(0, 6px) rotate(-2deg); }
+.shelf-books .book:first-child:hover .book-tip, .shelf-books .book:first-child:focus-visible .book-tip { transform: translate(0, 0) rotate(-2deg); }
+.shelf-books .book:last-child:not(:first-child) .book-tip { left: auto; right: 0; transform: translate(0, 6px) rotate(-2deg); }
+.shelf-books .book:last-child:not(:first-child):hover .book-tip, .shelf-books .book:last-child:not(:first-child):focus-visible .book-tip { transform: translate(0, 0) rotate(-2deg); }
 .book-title { display: block; margin-top: 8px; font-size: 13px; line-height: 1.35; text-align: center; }
 
 /* ── 博客來風格書卡 */
@@ -337,6 +343,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .logo-text { font-size: 21px; }
   .logo-sheep { width: 38px; height: 38px; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
+  /* 手機：分類排成一列左右滑，邊緣淡出表示還有更多 */
+  .chips { position: relative; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-top: 10px; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+  .chips.fade-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%); mask-image: linear-gradient(90deg, transparent, #000 18%); }
+  .chips.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+  .chip { padding: 3px 11px; font-size: 14px; }
   .icon-btn { width: 38px; height: 38px; }
   .card-body { grid-template-columns: 104px 1fr; gap: 14px; }
   .card-left .book { width: 96px; --book-h: 142px; }

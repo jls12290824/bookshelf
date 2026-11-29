@@ -1,7 +1,14 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=280ac01af4";
+import { CONFIG } from "./config.js?v=2424ae084e";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+const fileName = (p) => String(p).split("/").pop();
+// 讓瀏覽器把網址存成檔案
+function saveAs(url, name) {
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.rel = "noopener"; a.style.display = "none";
+  document.body.append(a); a.click(); a.remove();
+}
 const store = {
   get(key, fallback) {
     try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
@@ -30,6 +37,7 @@ const local = {
   },
   async fetchText(path) { const r = await fetch(this.fileUrl(path)); return r.ok ? r.text() : ""; },
   async mediaSrc(path) { return this.fileUrl(path); },
+  async download(path) { saveAs(this.fileUrl(path), fileName(path)); },
   coverUrl(b) { return b.cover ? this.fileUrl(b.cover) : ""; },
   signOut() {},
 };
@@ -208,6 +216,13 @@ const gdrive = (() => {
       const type = r.headers.get("Content-Type") || "audio/mpeg";
       return URL.createObjectURL(new Blob([await readAll(r, onProgress)], { type }));
     },
+    async download(path, onProgress) {
+      const r = await driveGet(idOf(path));
+      const type = r.headers.get("Content-Type") || "application/octet-stream";
+      const url = URL.createObjectURL(new Blob([await readAll(r, onProgress)], { type }));
+      saveAs(url, fileName(path));
+      setTimeout(() => URL.revokeObjectURL(url), 60e3);
+    },
     coverUrl(b) { const id = b.cover && ids.get(b.cover); return id ? () => coverBlobUrl(id) : ""; },
     signOut() {
       if (tok && tok.t && window.google && window.google.accounts) window.google.accounts.oauth2.revoke(tok.t, () => {});
@@ -224,8 +239,10 @@ export const api = {
   signOut: () => backend.signOut(),
   listBooks: () => backend.listBooks(),
   saveBook: (b) => backend.saveBook(b),
-  pdfSource: (lib, p) => backend.pdfSource(lib, p),
-  fetchFile: (p) => backend.fetchFile(p),
+  pdfSource: (lib, p, onProgress) => backend.pdfSource(lib, p, onProgress),
+  fetchFile: (p, onProgress) => backend.fetchFile(p, onProgress),
+  // 把書檔存到使用者的裝置（onProgress 收到 0～1）
+  download: (p, onProgress) => backend.download(p, onProgress),
   fetchText: (p) => backend.fetchText(p),
   mediaSrc: (p, onProgress) => backend.mediaSrc(p, onProgress),
   // 本機：網址字串；Google：一個「需要時才去下載」的函式
