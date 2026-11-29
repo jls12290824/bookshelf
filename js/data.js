@@ -1,0 +1,245 @@
+// 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
+import { CONFIG } from "./config.js";
+
+const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+const store = {
+  get(key, fallback) {
+    try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
+  },
+  set(key, v) { localStorage.setItem(key, JSON.stringify(v)); },
+};
+
+const local = {
+  async ready() { return null; },
+  user: () => null,
+  async listBooks() {
+    const r = await fetch("/api/books");
+    if (!r.ok) throw new Error("讀取書目失敗");
+    return r.json();
+  },
+  async saveBook(book) {
+    const r = await fetch("/api/books/" + book.id, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(book),
+    });
+    if (!r.ok) throw new Error("儲存失敗");
+  },
+  fileUrl(path) { return CONFIG.libraryBase + encPath(path); },
+  async pdfSource(lib, path) { return { url: this.fileUrl(path) }; },
+  async fetchFile(path) {
+    const r = await fetch(this.fileUrl(path)); if (!r.ok) throw new Error("找不到書檔"); return r.arrayBuffer();
+  },
+  async fetchText(path) { const r = await fetch(this.fileUrl(path)); return r.ok ? r.text() : ""; },
+  async mediaSrc(path) { return this.fileUrl(path); },
+  coverUrl(b) { return b.cover ? this.fileUrl(b.cover) : ""; },
+  signOut() {},
+};
+
+// ───────── Google：Google 帳號登入 → Apps Script 給書目 → 用自己的權限直接讀雲端硬碟的書檔
+const gdrive = (() => {
+  const G = CONFIG.google;
+  const DRIVE = "https://www.googleapis.com/drive/v3/files/";
+  const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.readonly";
+  let tok = store.get("gtoken", null); // { t, exp, hint }
+  let me = null;
+  const ids = new Map(); // 書目裡的路徑 → 雲端硬碟檔案 ID
+  const valid = (min = 2) => !!(tok && tok.t && tok.exp - Date.now() > min * 60e3);
+
+  const loadGis = () => new Promise((ok, no) => {
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) return ok();
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.onload = ok;
+    s.onerror = () => no(new Error("連不到 Google 登入服務，請檢查網路"));
+    document.head.append(s);
+  });
+
+  // 要在使用者「點一下」的當下呼叫，瀏覽器才會讓登入視窗跳出來
+  const requestToken = (prompt) => new Promise((ok, no) => {
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: G.clientId, scope: SCOPES,
+      callback: (r) => {
+        if (r.error) return no(new Error("登入沒有完成（" + r.error + "）"));
+        tok = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) - 60) * 1000, hint: tok && tok.hint };
+        store.set("gtoken", tok); ok();
+      },
+      error_callback: (e) => no(new Error(e.type === "popup_closed" ? "登入視窗被關掉了，再試一次吧" :
+        e.type === "popup_failed_to_open" ? "登入視窗被瀏覽器擋住了，請允許彈出視窗" : (e.message || e.type))),
+    });
+    client.requestAccessToken({ prompt, login_hint: (tok && tok.hint) || "" });
+  });
+
+  // 登入卡片（也用在登入過期時）。按鈕按下去登入成功才 resolve
+  let gating = null;
+  function gate(text, label, prompt = "") {
+    if (gating) return gating;
+    gating = new Promise((resolve) => {
+      const el = document.createElement("div");
+      el.className = "gate";
+      el.innerHTML = `<div class="gate-card"><div class="gate-logo"></div><h1>小羊的書櫃</h1>
+        <p class="gate-text"></p><button class="btn primary gate-btn"></button><p class="gate-err" role="alert"></p></div>`;
+      const logo = document.querySelector(".logo-sheep");
+      if (logo) el.querySelector(".gate-logo").append(logo.cloneNode(true));
+      el.querySelector(".gate-text").textContent = text;
+      const btn = el.querySelector(".gate-btn"), err = el.querySelector(".gate-err");
+      btn.textContent = label;
+      btn.onclick = async () => {
+        btn.disabled = true; err.textContent = "";
+        try { await requestToken(prompt); el.classList.add("bye"); setTimeout(() => el.remove(), 400); gating = null; resolve(); }
+        catch (e) { err.textContent = e.message; btn.disabled = false; }
+      };
+      document.body.append(el);
+    });
+    return gating;
+  }
+  const relogin = () => gate("登入過期了，點一下就能繼續。", "繼續");
+
+  async function call(action, extra = {}, retry = true) {
+    if (!valid(1)) await relogin();
+    const r = await fetch(G.gasUrl, {
+      method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, // text/plain：不觸發 CORS 預檢
+      body: JSON.stringify({ action, token: tok.t, ...extra }),
+    });
+    if (!r.ok) throw new Error("連不到書櫃後端（" + r.status + "）");
+    const j = await r.json();
+    if (j.error) {
+      if (j.error === "auth" && retry) { tok.exp = 0; await relogin(); return call(action, extra, false); }
+      const e = new Error(j.message); e.code = j.error; throw e;
+    }
+    return j;
+  }
+
+  // 讀雲端硬碟的檔案。silent：不跳登入卡片（封面用，失敗就畫手繪封面）
+  async function driveGet(id, { headers = {}, query = "alt=media", silent = false } = {}) {
+    if (!id) throw new Error("在雲端硬碟找不到這個檔案");
+    for (let i = 0; i < 2; i++) {
+      if (!valid(1)) { if (silent) throw new Error("not signed in"); await relogin(); }
+      const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + query, { headers: { ...headers, Authorization: "Bearer " + tok.t } });
+      if (r.status === 401) { tok.exp = 0; if (silent) throw new Error("expired"); continue; }
+      if (r.status === 403 || r.status === 404) throw new Error("沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你");
+      if (!r.ok) throw new Error("讀取檔案失敗（" + r.status + "）");
+      return r;
+    }
+    throw new Error("登入沒有成功");
+  }
+  const idOf = (path) => { const id = ids.get(path); if (!id) throw new Error("這本書的檔案還沒對應到雲端硬碟（請在 Apps Script 執行 syncFileIds）"); return id; };
+
+  // 封面：看到才下載，下載過的存在瀏覽器快取
+  const coverMem = new Map();
+  const coverBlobUrl = (id) => {
+    if (!coverMem.has(id)) coverMem.set(id, (async () => {
+      const key = location.origin + "/__covers/" + id;
+      const cache = "caches" in window ? await caches.open("covers-v1") : null;
+      let res = cache && (await cache.match(key));
+      if (!res) {
+        const blob = await (await driveGet(id, { silent: true })).blob();
+        if (cache) cache.put(key, new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } })).catch(() => {});
+        return URL.createObjectURL(blob);
+      }
+      return URL.createObjectURL(await res.blob());
+    })().catch(() => { coverMem.delete(id); return ""; }));
+    return coverMem.get(id);
+  };
+
+  return {
+    async ready() {
+      if (!G.clientId || !G.gasUrl) throw new Error("還沒設定 Google 用戶端 ID 或 Apps Script 網址（js/config.js）");
+      await loadGis();
+      if (!valid(5)) await gate(tok ? "好久不見！點一下就能繼續看書。" : "這是小羊的私人書櫃，請用受邀的 Google 帳號登入。", "用 Google 帳號登入");
+      for (;;) {
+        try { me = (await call("me")).user; break; }
+        catch (e) {
+          if (e.code !== "denied") throw e;
+          tok = null; store.set("gtoken", null);
+          await gate(e.message, "換一個帳號登入", "select_account");
+        }
+      }
+      tok.hint = me.email; store.set("gtoken", tok);
+      return me;
+    },
+    user: () => me,
+    async listBooks() {
+      const { books } = await call("books");
+      ids.clear();
+      books.forEach((b) => {
+        const m = b.ids || {};
+        [[b.file, m.file], [b.audio, m.audio], [b.transcript, m.transcript], [b.cover, m.cover]].forEach(([p, id]) => p && id && ids.set(p, id));
+        delete b.ids;
+      });
+      return books;
+    },
+    async saveBook(book) { await call("save", { book }); },
+    fileUrl() { return ""; },
+    // PDF：先抓前 1MB，之後 pdf.js 要哪一段就抓哪一段，大檔也能很快翻開
+    async pdfSource(lib, path) {
+      const id = idOf(path), CHUNK = 1 << 20;
+      const { size } = await (await driveGet(id, { query: "fields=size" })).json();
+      const n = Number(size);
+      const first = new Uint8Array(await (await driveGet(id, { headers: { Range: `bytes=0-${Math.min(n, CHUNK) - 1}` } })).arrayBuffer());
+      if (n <= CHUNK) return { data: first };
+      class DriveRange extends lib.PDFDataRangeTransport {
+        requestDataRange(begin, end) {
+          driveGet(id, { headers: { Range: `bytes=${begin}-${end - 1}` } }).then((r) => r.arrayBuffer())
+            .then((b) => this.onDataRange(begin, new Uint8Array(b))).catch((e) => console.warn("PDF 片段讀取失敗", e));
+        }
+      }
+      return { range: new DriveRange(n, first) };
+    },
+    async fetchFile(path) { return (await driveGet(idOf(path))).arrayBuffer(); },
+    async fetchText(path) { try { return await (await driveGet(idOf(path))).text(); } catch { return ""; } },
+    // 音檔：<audio> 沒辦法帶登入資訊，所以整個下載下來再播放（onProgress 回報 0～1）
+    async mediaSrc(path, onProgress) {
+      const r = await driveGet(idOf(path));
+      const total = Number(r.headers.get("Content-Length")) || 0;
+      if (!r.body || !total || !onProgress) return URL.createObjectURL(await r.blob());
+      const reader = r.body.getReader(), parts = []; let got = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; onProgress(got / total); }
+      return URL.createObjectURL(new Blob(parts, { type: r.headers.get("Content-Type") || "audio/mpeg" }));
+    },
+    coverUrl(b) { const id = b.cover && ids.get(b.cover); return id ? () => coverBlobUrl(id) : ""; },
+    signOut() {
+      if (tok && tok.t && window.google && window.google.accounts) window.google.accounts.oauth2.revoke(tok.t, () => {});
+      store.set("gtoken", null); location.reload();
+    },
+  };
+})();
+
+const backend = CONFIG.backend === "google" ? gdrive : local;
+
+export const api = {
+  ready: () => backend.ready(),
+  user: () => backend.user(),
+  signOut: () => backend.signOut(),
+  listBooks: () => backend.listBooks(),
+  saveBook: (b) => backend.saveBook(b),
+  pdfSource: (lib, p) => backend.pdfSource(lib, p),
+  fetchFile: (p) => backend.fetchFile(p),
+  fetchText: (p) => backend.fetchText(p),
+  mediaSrc: (p, onProgress) => backend.mediaSrc(p, onProgress),
+  // 本機：網址字串；Google：一個「需要時才去下載」的函式
+  coverUrl: (b) => backend.coverUrl(b),
+
+  // 個人資料（閱讀進度、書籤筆記、讀過、最愛）：先存在本機，部署後同步到雲端
+  progress: {
+    get: (id) => store.get("progress:" + id, null),
+    set: (id, v) => { store.set("progress:" + id, { ...v, at: Date.now() }); },
+    all() {
+      const out = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k.startsWith("progress:")) out[k.slice(9)] = store.get(k);
+      }
+      return out;
+    },
+  },
+  notes: {
+    get: (id) => store.get("notes:" + id, []),
+    set: (id, list) => store.set("notes:" + id, list),
+  },
+  shelf: {
+    get: () => store.get("myshelf", { read: {}, fav: {} }),
+    set: (v) => store.set("myshelf", v),
+  },
+  prefs: {
+    get: (k, d) => store.get("pref:" + k, d),
+    set: (k, v) => store.set("pref:" + k, v),
+  },
+};

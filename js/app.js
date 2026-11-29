@@ -1,0 +1,380 @@
+import { api } from "./data.js";
+import { CATEGORIES, catOf } from "./config.js";
+import { coverEl } from "./covers.js";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName } from "./sound.js";
+import { openReader } from "./reader.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "html") el.innerHTML = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return el;
+};
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let BOOKS = [], BY_ID = {};
+const seriesOf = (b) => BOOKS.filter((x) => x.series && x.series === b.series).sort((a, z) => (a.vol || 0) - (z.vol || 0));
+const myShelf = () => api.shelf.get();
+const isRead = (b) => myShelf().read[b.id] ?? b.read;
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2600);
+}
+
+// ── 書架上的一本書（套書會疊起來）
+function bookEl(b, { stack = 0, showTitle = false } = {}) {
+  const seed = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const tilt = ((seed % 7) - 3) * 0.55;
+  const el = h("button", {
+    class: "book" + (stack ? " stack" : ""), "data-id": b.id, style: `--tilt:${tilt}deg`,
+    "aria-label": `${b.title}${b.author ? "，" + b.author : ""}`,
+    onmouseenter: () => sfx.hover(),
+    onclick: (e) => openDetail(b.id, e.currentTarget.querySelector(".cover")),
+  }, coverEl(b, api.coverUrl(b)));
+  if (stack) el.append(h("span", { class: "badge stack-badge" }, `全${stack}集`));
+  if (b.audio) el.append(h("span", { class: "badge audio-badge", title: "小羊說書" }, "🎧"));
+  if (isRead(b)) el.append(h("span", { class: "badge read-badge", title: "讀過了" }, "✓"));
+  const p = api.progress.get(b.id);
+  if (p && p.pct > 0 && p.pct < 0.99) el.append(h("span", { class: "progress-line", style: `--p:${p.pct}` }));
+  el.append(h("span", { class: "book-tip" }, b.series && stack ? b.series : b.title));
+  if (showTitle) el.append(h("span", { class: "book-title" }, b.title));
+  return el;
+}
+
+// 同一套書只放一本（第一集）在書架上
+function shelfItems(list) {
+  const seen = new Set(), out = [];
+  for (const b of list) {
+    if (b.series) {
+      if (seen.has(b.series)) continue;
+      seen.add(b.series);
+      const vols = list.filter((x) => x.series === b.series);
+      if (vols.length > 1) { out.push({ book: vols.sort((a, z) => a.vol - z.vol)[0], stack: vols.length }); continue; }
+    }
+    out.push({ book: b, stack: 0 });
+  }
+  return out;
+}
+
+// 手繪木頭層板
+function drawPlank(svg) {
+  const w = svg.clientWidth || svg.parentElement.clientWidth;
+  if (!w || !window.rough) return;
+  svg.setAttribute("viewBox", `0 0 ${w} 30`);
+  svg.innerHTML = "";
+  const rc = rough.svg(svg), seed = (w % 97) + 1;
+  svg.appendChild(rc.rectangle(4, 6, w - 8, 14, { fill: "#c89566", fillStyle: "solid", stroke: "#6b4a2e", strokeWidth: 1.6, roughness: 1.3, seed }));
+  svg.appendChild(rc.line(10, 12, w - 20, 11, { stroke: "#a87548", strokeWidth: 1, roughness: 2, seed: seed + 1 }));
+  svg.appendChild(rc.line(14, 24, w - 14, 25, { stroke: "rgba(80,55,30,.35)", strokeWidth: 3, roughness: 2.2, seed: seed + 2 }));
+}
+const plankRO = new ResizeObserver((entries) => entries.forEach((e) => drawPlank(e.target)));
+
+function shelf(list, opts = {}) {
+  const row = h("div", { class: "shelf-books" }, shelfItems(list).map(({ book, stack }) => bookEl(book, { stack, ...opts })));
+  const plank = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  plank.setAttribute("class", "plank"); plank.setAttribute("preserveAspectRatio", "none");
+  plankRO.observe(plank);
+  return h("div", { class: "shelf" }, row, plank);
+}
+
+// 手繪底線
+function squiggle(color) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 120 10"); svg.setAttribute("class", "squiggle");
+  if (window.rough) svg.appendChild(rough.svg(svg).curve([[2, 6], [30, 3], [60, 7], [90, 3], [118, 5]], { stroke: color, strokeWidth: 2.2, roughness: 1.2 }));
+  return svg;
+}
+
+// ── 頁面
+function renderChips(active) {
+  const chips = $("#chips"); chips.innerHTML = "";
+  const mk = (label, href, key) => h("a", { class: "chip" + (active === key ? " on" : ""), href, onclick: () => sfx.pencil() }, label);
+  chips.append(mk("📚 全部書架", "#/", "home"), mk("🔖 我的書", "#/me", "me"));
+  CATEGORIES.forEach((c) => chips.append(mk(`${c.icon} ${c.name}`, "#/c/" + encodeURIComponent(c.name), c.name)));
+  const on = chips.querySelector(".on"); on && on.scrollIntoView({ inline: "nearest", block: "nearest" });
+}
+
+function sectionHead(icon, title, color, sub, link) {
+  return h("div", { class: "sec-head" },
+    h("h2", { class: "sec-title" }, h("span", { class: "sec-icon" }, icon), title, squiggle(color)),
+    sub ? h("span", { class: "sec-sub" }, sub) : null,
+    link ? h("a", { class: "sec-more", href: link }, "看全部 →") : null);
+}
+
+function continueReading() {
+  const prog = api.progress.all();
+  const seen = new Set();
+  return Object.entries(prog).map(([k, p]) => [k.split(":")[0], p])
+    .filter(([id, p]) => BY_ID[id] && p && p.pct > 0.005 && p.pct < 0.99)
+    .sort((a, z) => z[1].at - a[1].at)
+    .filter(([id]) => !seen.has(id) && seen.add(id)).slice(0, 8).map(([id]) => BY_ID[id]);
+}
+
+function todayPick() {
+  const d = new Date(), seed = d.getFullYear() * 1000 + d.getMonth() * 40 + d.getDate();
+  const pool = BOOKS.filter((b) => !b.series || b.vol === 1);
+  return pool[(seed * 2654435761 >>> 0) % pool.length];
+}
+
+function renderHome() {
+  renderChips("home");
+  const v = $("#view"); v.innerHTML = "";
+  const pick = todayPick(), cat = catOf(pick.category);
+  const hello = new Date().getHours() < 11 ? "早安" : new Date().getHours() < 18 ? "午安" : "晚安";
+  v.append(h("section", { class: "hero" },
+    h("div", { class: "hero-text" },
+      h("p", { class: "hero-hello" }, `${hello}，今天想讀點什麼？`),
+      h("p", { class: "hero-count" }, `書櫃裡有 ${BOOKS.length} 本書，分成 ${CATEGORIES.length} 個書架。`)),
+    h("button", { class: "pick-card", onclick: (e) => openDetail(pick.id, e.currentTarget.querySelector(".cover")), onmouseenter: () => sfx.hover() },
+      coverEl(pick, api.coverUrl(pick)),
+      h("div", { class: "pick-info" },
+        h("span", { class: "pick-label", style: `--c:${cat.color}` }, "今日小羊選書"),
+        h("strong", { class: "pick-tagline" }, pick.tagline),
+        h("span", { class: "pick-title" }, `《${pick.title}》${pick.author ? " · " + pick.author : ""}`)))));
+
+  const cont = continueReading();
+  if (cont.length) v.append(h("section", { class: "shelf-section" }, sectionHead("📖", "繼續閱讀", "#c9894b", "上次讀到一半的書"), shelf(cont)));
+
+  CATEGORIES.forEach((c) => {
+    const list = BOOKS.filter((b) => b.category === c.name);
+    if (!list.length) return;
+    v.append(h("section", { class: "shelf-section", style: `--cat:${c.color}` },
+      sectionHead(c.icon, c.name, c.color, `${c.blurb} · ${list.length} 本`, "#/c/" + encodeURIComponent(c.name)),
+      shelf(list)));
+  });
+}
+
+// 博客來風格的書卡
+function card(b) {
+  const c = catOf(b.category);
+  return h("article", { class: "card", style: `--cat:${c.color}` },
+    h("div", { class: "card-label" }, b.audio ? "🎧 小羊說書" : b.sub || c.name),
+    h("div", { class: "card-body" },
+      h("div", { class: "card-left" },
+        bookEl(b),
+        h("button", { class: "card-title", onclick: () => openDetail(b.id, null) }, b.title),
+        h("div", { class: "card-author" }, b.author ? "作者：" + b.author : ""),
+        h("div", { class: "card-fmt" }, b.format === "AUDIO" ? "說書音檔" : b.format)),
+      h("div", { class: "card-right" },
+        h("h3", { class: "card-tagline" }, b.tagline),
+        h("p", { class: "card-desc" }, b.desc),
+        h("button", { class: "more", onclick: () => openDetail(b.id, null) }, "…› more"))));
+}
+
+function renderList(title, icon, color, list, sub, key) {
+  renderChips(key);
+  const v = $("#view"); v.innerHTML = "";
+  v.append(sectionHead(icon, title, color, sub));
+  if (!list.length) { v.append(h("p", { class: "empty" }, "這裡還沒有書。")); return; }
+  const subs = [...new Set(list.map((b) => b.sub).filter(Boolean))];
+  if (subs.length > 1) {
+    subs.forEach((s) => {
+      const part = list.filter((b) => b.sub === s);
+      v.append(h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, `${s}（${part.length}）`), shelf(part)));
+    });
+  } else v.append(h("section", { class: "shelf-section" }, shelf(list)));
+  v.append(h("div", { class: "cards" }, shelfItems(list).map(({ book }) => card(book))));
+}
+
+function renderCategory(name) {
+  const c = catOf(name);
+  renderList(c.name, c.icon, c.color, BOOKS.filter((b) => b.category === name), c.blurb, name);
+}
+
+function renderSearch(q) {
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = BOOKS.filter((b) => {
+    const hay = [b.title, b.author, b.category, b.sub, b.series, b.tagline, b.desc, ...(b.tags || [])].join(" ").toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  });
+  renderChips(null);
+  const v = $("#view"); v.innerHTML = "";
+  v.append(sectionHead("🔍", `「${q}」`, "#c9894b", `找到 ${list.length} 本`));
+  if (!list.length) v.append(h("p", { class: "empty" }, "找不到符合的書，換個關鍵字試試看？"));
+  else v.append(h("div", { class: "cards" }, list.map(card)));
+}
+
+function renderMe() {
+  renderChips("me");
+  const v = $("#view"); v.innerHTML = "";
+  const s = myShelf(), cont = continueReading();
+  const fav = BOOKS.filter((b) => s.fav[b.id]);
+  const read = BOOKS.filter((b) => isRead(b));
+  v.append(sectionHead("🔖", "我的書", "#c9894b", `讀過 ${read.length} 本 · 收藏 ${fav.length} 本`));
+  const u = api.user();
+  if (u) v.append(h("p", { class: "me-user" }, `👋 ${u.name}（${u.email}）`,
+    h("button", { class: "btn small", onclick: () => api.signOut() }, "登出")));
+  const block = (title, list, empty) => h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, title),
+    list.length ? shelf(list) : h("p", { class: "empty" }, empty));
+  v.append(block("📖 正在讀", cont, "還沒有讀到一半的書。"),
+    block("❤️ 我的收藏", fav, "在書的介紹頁按「收藏」，就會放到這裡。"),
+    block("✓ 讀過了", read, "讀完的書會出現在這裡。"));
+}
+
+// ── 書籍詳細頁（從書架飛出、翻開）
+let detailOpen = null;
+const hashPath = () => "#" + (location.hash.slice(1).split("?")[0] || "/");
+function openDetail(id, fromEl) {
+  const b = BY_ID[id]; if (!b) return;
+  unlockAudio(); sfx.pick();
+  closeDetail(true);
+  const c = catOf(b.category), vols = b.series ? seriesOf(b) : [], s = myShelf();
+  const prog = api.progress.get(b.id);
+  const canRead = b.file && /\.(pdf|epub)$/i.test(b.file);
+  const readLabel = prog && prog.pct > 0.005 && prog.pct < 0.99 ? `繼續閱讀（${Math.round(prog.pct * 100)}%）` : "開始閱讀";
+
+  const favBtn = h("button", { class: "btn ghost", onclick: () => {
+    const sh = myShelf(); sh.fav[b.id] = !sh.fav[b.id]; api.shelf.set(sh); sfx.pop();
+    favBtn.textContent = sh.fav[b.id] ? "❤️ 已收藏" : "🤍 收藏"; } }, s.fav[b.id] ? "❤️ 已收藏" : "🤍 收藏");
+  const readBtn = h("button", { class: "btn ghost", onclick: () => {
+    const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil();
+    readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
+
+  const coverBox = coverEl(b, api.coverUrl(b));
+  const page = h("div", { class: "detail-page right" },
+    h("div", { class: "detail-label", style: `--c:${c.color}` }, `${c.icon} ${c.name}${b.sub ? " · " + b.sub : ""}`),
+    h("h2", { class: "detail-tagline" }, b.tagline),
+    h("h3", { class: "detail-title" }, `《${b.title}》`),
+    b.author ? h("div", { class: "detail-author" }, "作者：" + b.author) : null,
+    h("p", { class: "detail-desc" }, b.desc),
+    h("div", { class: "detail-meta" },
+      h("span", { class: "tag" }, b.format === "AUDIO" ? "說書音檔" : b.format),
+      b.series ? h("span", { class: "tag" }, `${b.series} 第 ${b.vol} 集`) : null,
+      ...(b.tags || []).map((t) => h("span", { class: "tag warm" }, t))),
+    h("div", { class: "detail-actions" },
+      canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
+      b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
+      favBtn, readBtn),
+    vols.length > 1 ? h("div", { class: "vols" },
+      h("div", { class: "vols-title" }, `${b.series}・共 ${vols.length} 集`),
+      h("div", { class: "vols-row" }, vols.map((x) => h("button", {
+        class: "vol" + (x.id === b.id ? " on" : ""), title: x.title,
+        onclick: () => openDetail(x.id, null),
+      }, coverEl(x, api.coverUrl(x)), h("span", {}, x.vol))))) : null);
+
+  const book = h("div", { class: "detail-book" },
+    h("div", { class: "detail-page left" }, h("div", { class: "detail-cover" }, coverBox)), page,
+    h("button", { class: "detail-close", "aria-label": "關閉", onclick: () => closeDetail() }, "✕"));
+  const modal = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": b.title,
+    onclick: (e) => { if (e.target === modal) closeDetail(); } }, book);
+  $("#modal-root").append(modal);
+  document.body.classList.add("noscroll");
+  detailOpen = { modal, fromEl };
+  history.replaceState(null, "", hashPath() + "?b=" + b.id);
+
+  if (reduceMotion) return;
+  modal.animate([{ backgroundColor: "rgba(60,45,30,0)" }, { backgroundColor: "rgba(60,45,30,.45)" }], { duration: 350, fill: "both" });
+  // FLIP：封面從書架的位置飛到詳細頁
+  const to = coverBox.getBoundingClientRect();
+  if (fromEl) {
+    const from = fromEl.getBoundingClientRect();
+    const dx = from.left - to.left, dy = from.top - to.top, sx = from.width / to.width, sy = from.height / to.height;
+    coverBox.animate([
+      { transform: `translate(${dx}px,${dy}px) scale(${sx},${sy})`, transformOrigin: "top left" },
+      { transform: "translate(0,0) scale(1)", transformOrigin: "top left" }],
+      { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" });
+  } else coverBox.animate([{ transform: "translateY(30px) rotate(-3deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 450, easing: "ease-out" });
+  // 右頁像書頁一樣翻開
+  page.animate([{ transform: "perspective(1400px) rotateY(-100deg)", opacity: 0.2 }, { transform: "perspective(1400px) rotateY(0)", opacity: 1 }],
+    { duration: 650, delay: 260, easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards" });
+  setTimeout(() => sfx.open(), 280);
+}
+
+function closeDetail(instant) {
+  if (!detailOpen) return;
+  const { modal } = detailOpen; detailOpen = null;
+  document.body.classList.remove("noscroll");
+  history.replaceState(null, "", hashPath());
+  if (instant || reduceMotion) { modal.remove(); return; }
+  sfx.close();
+  const a = modal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "forwards" });
+  modal.querySelector(".detail-book").animate([{ transform: "none" }, { transform: "translateY(20px) scale(.97)" }], { duration: 220, fill: "forwards" });
+  a.onfinish = () => modal.remove();
+}
+
+// ── 路由
+function route(keepScroll) {
+  const y = window.scrollY;
+  const [path, query] = location.hash.slice(1).split("?");
+  const parts = (path || "/").split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "c" && parts[1]) renderCategory(parts[1]);
+  else if (parts[0] === "s" && parts[1]) renderSearch(parts[1]);
+  else if (parts[0] === "me") renderMe();
+  else renderHome();
+  if (keepScroll === true) window.scrollTo({ top: y, behavior: "instant" });
+  else if (!query) window.scrollTo({ top: 0, behavior: "instant" });
+  const bid = new URLSearchParams(query || "").get("b");
+  if (bid && BY_ID[bid] && !detailOpen) openDetail(bid, null);
+}
+
+function setupTools() {
+  const soundBtn = $("#btn-sound");
+  const syncSound = () => soundBtn.classList.toggle("muted", isMuted());
+  syncSound();
+  soundBtn.onclick = () => { unlockAudio(); setMuted(!isMuted()); syncSound(); if (!isMuted()) sfx.pop(); };
+
+  const menu = $("#ambient-menu"), ambBtn = $("#btn-ambient");
+  const syncAmb = () => { ambBtn.classList.toggle("active", ambientName() !== "off");
+    menu.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.amb === ambientName())); };
+  ambBtn.onclick = (e) => { e.stopPropagation(); unlockAudio(); menu.hidden = !menu.hidden; sfx.pop(); syncAmb(); };
+  menu.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    setAmbient(b.dataset.amb); menu.hidden = true; syncAmb();
+    if (b.dataset.amb !== "off" && isMuted()) toast("音效目前是關閉的，按右上角喇叭打開就聽得到");
+  };
+  document.addEventListener("click", () => (menu.hidden = true));
+
+  $("#btn-random").onclick = () => {
+    unlockAudio(); sfx.dice();
+    const pool = BOOKS.filter((b) => !b.series || b.vol === 1);
+    const b = pool[Math.floor(Math.random() * pool.length)];
+    const el = document.querySelector(`.book[data-id="${b.id}"] .cover`);
+    setTimeout(() => openDetail(b.id, el && el.getBoundingClientRect().top < innerHeight && el.getBoundingClientRect().bottom > 0 ? el : null), 350);
+  };
+
+  const search = $("#search");
+  let t;
+  search.addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(() => { const q = search.value.trim(); location.hash = q ? "#/s/" + encodeURIComponent(q) : "#/"; }, 250);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && detailOpen) closeDetail();
+    if (e.key === "/" && document.activeElement !== search && !document.querySelector(".reader")) { e.preventDefault(); search.focus(); }
+  });
+  // 第一次互動時解鎖音訊並恢復環境音
+  const first = () => {
+    unlockAudio();
+    const amb = api.prefs.get("ambient", "off");
+    if (amb !== "off") { setAmbient(amb); syncAmb(); }
+    document.removeEventListener("pointerdown", first);
+  };
+  document.addEventListener("pointerdown", first);
+}
+
+async function init() {
+  setupTools();
+  try {
+    await api.ready();
+    BOOKS = await api.listBooks();
+  } catch (e) {
+    $("#view").append(h("p", { class: "empty" }, "書目載入失敗：" + e.message));
+    return;
+  }
+  BOOKS.forEach((b) => (BY_ID[b.id] = b));
+  window.addEventListener("hashchange", () => route());
+  window.addEventListener("reader-closed", () => route(true));
+  route();
+}
+init();

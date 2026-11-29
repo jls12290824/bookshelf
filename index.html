@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>小羊的書櫃</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Iansui&family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="wobble"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2.5"/></filter>
+</svg>
+
+<header class="topbar">
+  <a class="logo" href="#/" aria-label="回到首頁">
+    <svg class="logo-sheep" viewBox="0 0 64 64" aria-hidden="true">
+      <g fill="#fffdf8" stroke="#3f3328" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 34c-5-1-6-8-1-10-2-6 5-10 9-6 2-6 11-6 13 0 4-4 11-1 10 5 5 1 5 9 0 10 2 6-5 10-9 6-3 5-12 5-14-1-5 3-11-1-8-4z"/>
+      </g>
+      <ellipse cx="47" cy="34" rx="8" ry="9" fill="#5b4a3c"/>
+      <circle cx="49" cy="32" r="1.6" fill="#fff"/>
+      <path d="M40 28c-3-3-6-2-7 0" fill="none" stroke="#3f3328" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M22 44v8M30 45v8M38 44v8" stroke="#3f3328" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>
+    <span class="logo-text">小羊的書櫃</span>
+  </a>
+  <label class="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+    <input id="search" type="search" placeholder="找書名、作者、關鍵字…" autocomplete="off">
+  </label>
+  <nav class="tools">
+    <button class="icon-btn" id="btn-random" title="隨機抽一本">
+      <svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/></svg>
+    </button>
+    <div class="ambient">
+      <button class="icon-btn" id="btn-ambient" title="環境音">
+        <svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 1 1 1-7.9A5 5 0 0 1 17.6 9 3.5 3.5 0 1 1 17 16H7"/><path d="M8 19l-1 2M12 19l-1 2M16 19l-1 2"/></svg>
+      </button>
+      <div class="ambient-menu" id="ambient-menu" hidden>
+        <button data-amb="off">🤫 安靜</button>
+        <button data-amb="rain">🌧️ 雨聲</button>
+        <button data-amb="fire">🔥 壁爐</button>
+        <button data-amb="night">🌙 夏夜蟲鳴</button>
+      </div>
+    </div>
+    <button class="icon-btn" id="btn-sound" title="音效開關">
+      <svg class="on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+      <svg class="off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+    </button>
+  </nav>
+</header>
+
+<nav class="chips" id="chips"></nav>
+<main id="view" class="view"></main>
+
+<footer class="foot">
+  <span>小羊的書櫃 · 一頁一頁，慢慢讀</span>
+  <a href="admin.html">後台</a>
+</footer>
+
+<div id="modal-root"></div>
+<div id="reader-root"></div>
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
