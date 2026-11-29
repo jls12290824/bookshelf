@@ -1,8 +1,8 @@
-import { api } from "./data.js?v=816b0e8b3b";
-import { CATEGORIES, catOf } from "./config.js?v=816b0e8b3b";
-import { coverEl } from "./covers.js?v=816b0e8b3b";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=816b0e8b3b";
-import { openReader } from "./reader.js?v=816b0e8b3b";
+import { api } from "./data.js?v=c4ab3fc153";
+import { CATEGORIES, catOf } from "./config.js?v=c4ab3fc153";
+import { coverEl } from "./covers.js?v=c4ab3fc153";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=c4ab3fc153";
+import { openReader } from "./reader.js?v=c4ab3fc153";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -20,7 +20,7 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-let BOOKS = [], BY_ID = {};
+let BOOKS = [], BY_ID = {}, SUBMAP = {};
 const seriesOf = (b) => BOOKS.filter((x) => x.series && x.series === b.series).sort((a, z) => (a.vol || 0) - (z.vol || 0));
 const myShelf = () => api.shelf.get();
 const isRead = (b) => myShelf().read[b.id] ?? b.read;
@@ -179,11 +179,13 @@ function renderList(title, icon, color, list, sub, key) {
   const v = $("#view"); v.innerHTML = "";
   v.append(sectionHead(icon, title, color, sub));
   if (!list.length) { v.append(h("p", { class: "empty" }, "這裡還沒有書。")); return; }
-  const subs = [...new Set(list.map((b) => b.sub).filter(Boolean))];
+  const order = SUBMAP[key] || [], rank = (s) => (order.includes(s) ? order.indexOf(s) : 999);
+  const subs = [...new Set(list.map((b) => b.sub).filter(Boolean))].sort((a, b) => rank(a) - rank(b));
   if (subs.length > 1) {
-    subs.forEach((s) => {
-      const part = list.filter((b) => b.sub === s);
-      v.append(h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, `${s}（${part.length}）`), shelf(part)));
+    const rest = list.filter((b) => !b.sub);
+    [...subs, ...(rest.length ? [""] : [])].forEach((s) => {
+      const part = s ? list.filter((b) => b.sub === s) : rest;
+      v.append(h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, `${s || "其他"}（${part.length}）`), shelf(part)));
     });
   } else v.append(h("section", { class: "shelf-section" }, shelf(list)));
   v.append(h("div", { class: "cards" }, shelfItems(list).map(({ book }) => card(book))));
@@ -411,6 +413,7 @@ async function init() {
   try {
     await api.ready();
     BOOKS = await api.listBooks();
+    SUBMAP = await api.listSubs().catch(() => ({}));
     loadMusic().then(() => { // 上次選的是純音樂、而且已經點過畫面：清單到了就接著播
       const amb = api.prefs.get("ambient", "off");
       if (amb.startsWith("music:") && interacted) setAmbient(amb);

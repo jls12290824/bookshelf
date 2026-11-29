@@ -1,17 +1,77 @@
 // 後台：書目清單與編輯、上架新書、管理背景音樂
-import { api } from "./data.js?v=816b0e8b3b";
-import { CATEGORIES } from "./config.js?v=816b0e8b3b";
-import { coverEl } from "./covers.js?v=816b0e8b3b";
+import { api } from "./data.js?v=c4ab3fc153";
+import { CATEGORIES } from "./config.js?v=c4ab3fc153";
+import { coverEl } from "./covers.js?v=c4ab3fc153";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false, busy = false;
-const SUBS = ["", "武俠", "奇幻", "科幻・懸疑", "愛情・青春"];
+let SUBMAP = {}; // { 分類: [子分類…] }，存在試算表「分類」分頁
+const NEW_SUB = "__new";
 
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2200);
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ───────── 子分類下拉選單：依分類列出，最後一項可以新增
+function subOptions(cat, sel) {
+  const list = [...(SUBMAP[cat] || [])];
+  if (sel && !list.includes(sel)) list.push(sel);
+  return `<option value="">（無）</option>` + list.map((x) => `<option value="${esc(x)}" ${x === sel ? "selected" : ""}>${esc(x)}</option>`).join("")
+    + `<option value="${NEW_SUB}">＋ 新增子分類…</option>`;
+}
+function bindSubs(f) {
+  const cat = f.elements.category, sub = f.elements.sub;
+  let last = sub.value;
+  cat.addEventListener("change", () => { sub.innerHTML = subOptions(cat.value, (SUBMAP[cat.value] || []).includes(last) ? last : ""); last = sub.value; });
+  sub.addEventListener("change", async () => {
+    if (sub.value !== NEW_SUB) { last = sub.value; return; }
+    const name = (prompt(`在「${cat.value}」新增一個子分類：`) || "").trim();
+    if (!name) { sub.value = last; return; }
+    sub.disabled = true;
+    try {
+      SUBMAP = await api.addSub(cat.value, name);
+      sub.innerHTML = subOptions(cat.value, name); last = name; dirty = true;
+      toast(`已新增子分類「${name}」，記得按儲存`);
+    } catch (e) { toast("新增失敗：" + e.message); sub.value = last; }
+    finally { sub.disabled = false; }
+  });
+}
+
+// ───────── 換封面：上傳圖片、用書的第一頁、或直接貼上（Ctrl+V）
+async function toJpeg(blob, maxW = 600) {
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, maxW / bmp.width);
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("圖片轉檔失敗"))), "image/jpeg", 0.86));
+}
+async function changeCover(getBlob, source) {
+  if (busy || !cur) return;
+  const id = cur.id, f = $("#form"), box = f.querySelector(".fc"), note = f.querySelector(".cover-note");
+  busy = true; f.querySelectorAll(".cover-tools button, .cover-tools label").forEach((b) => b.classList.add("off"));
+  const say = (t) => (note.textContent = t);
+  try {
+    const blob = await getBlob(say);
+    if (!blob) throw new Error(source === "自動產生" ? "這本書抓不到封面" : "沒有圖片");
+    say("處理圖片…");
+    const jpg = new File([await toJpeg(blob)], "upload-" + Date.now() + ".jpg", { type: "image/jpeg" });
+    const up = await api.uploadFile(jpg, "_網站資料/covers", jpg.name, (p) => say("上傳中 " + Math.round(p * 100) + "%"));
+    say("寫入書目…");
+    const nb = await api.setCover({ id, coverId: up.id, coverUpload: up.path, coverSource: source });
+    const i = BOOKS.findIndex((b) => b.id === id);
+    const patch = { cover: nb.cover, coverSource: nb.coverSource, coverV: nb.coverV || Date.now() };
+    BOOKS[i] = { ...BOOKS[i], ...patch };
+    if (cur && cur.id === id) {
+      Object.assign(cur, patch);
+      box.innerHTML = ""; box.append(coverEl(cur, api.coverUrl(cur)));
+      f.querySelector(".cover-pick").firstChild.textContent = "📷 換封面";
+    }
+    say(""); list(); toast("封面已更新 ✓");
+  } catch (e) { say(""); toast("換封面失敗：" + e.message); }
+  finally { busy = false; f.querySelectorAll(".off").forEach((b) => b.classList.remove("off")); }
+}
 
 function stats() {
   const ai = BOOKS.filter((b) => b.descStatus !== "已確認").length;
@@ -46,13 +106,17 @@ function edit(id) {
   document.querySelectorAll("#rows tr").forEach((tr) => tr.classList.toggle("on", tr.dataset.id === id));
   const f = $("#form"); f.hidden = false;
   f.innerHTML = `
-    <div class="f-head"><div class="fc"></div><div><h2>${esc(cur.title)}</h2>
-      <div class="meta">${cur.id} · ${cur.format}<br>${esc(cur.file || cur.audio)}</div></div></div>
+    <div class="f-head"><div class="cover-tools"><div class="fc"></div>
+        <label class="btn small cover-pick">${cur.cover ? "📷 換封面" : "📷 上傳封面"}<input type="file" accept="image/*" hidden></label>
+        ${cur.file ? `<button type="button" class="btn small cover-auto" title="從書檔抓第一頁（EPUB 抓書裡的封面圖）">📄 用第一頁</button>` : ""}
+      </div><div><h2>${esc(cur.title)}</h2>
+      <div class="meta">${cur.id} · ${cur.format}<br>${esc(cur.file || cur.audio)}</div>
+      <p class="cover-note"></p><p class="hint">也可以複製網路上的封面圖，在這裡按 Ctrl+V 貼上。</p></div></div>
     <label>書名<input name="title" value="${esc(cur.title)}" required></label>
     <label>作者<input name="author" value="${esc(cur.author)}"></label>
     <div class="f-row">
       <label>分類<select name="category">${CATEGORIES.map((c) => `<option ${c.name === cur.category ? "selected" : ""}>${c.name}</option>`).join("")}</select></label>
-      <label>子分類（小說用）<select name="sub">${SUBS.map((s) => `<option value="${s}" ${s === cur.sub ? "selected" : ""}>${s || "（無）"}</option>`).join("")}</select></label>
+      <label>子分類<select name="sub">${subOptions(cur.category, cur.sub)}</select></label>
     </div>
     <div class="f-row">
       <label>套書名稱<input name="series" value="${esc(cur.series)}"></label>
@@ -69,6 +133,17 @@ function edit(id) {
       <div class="grp"><a class="btn small" href="index.html#/?b=${cur.id}" target="_blank">前台預覽</a><button class="btn primary">儲存</button></div>
     </div>`;
   f.querySelector(".fc").append(coverEl(cur, api.coverUrl(cur)));
+  const pick = f.querySelector(".cover-pick input");
+  pick.addEventListener("input", (e) => e.stopPropagation()); // 換封面不算「表單沒儲存」
+  pick.onchange = () => { const file = pick.files[0]; pick.value = ""; if (file) changeCover(async () => file, "上傳"); };
+  const auto = f.querySelector(".cover-auto");
+  if (auto) auto.onclick = () => changeCover(async (say) => {
+    const name = cur.file.split("/").pop();
+    const buf = await api.fetchFile(cur.file, (p) => say("讀取書檔 " + Math.round(p * 100) + "%"));
+    say("產生封面…");
+    return autoCover(new File([buf], name));
+  }, "自動產生");
+  bindSubs(f);
   const ta = f.elements.desc, cnt = f.querySelector(".count");
   const upd = () => (cnt.textContent = ta.value.length + " 字"); upd();
   ta.oninput = upd;
@@ -102,7 +177,17 @@ async function init() {
     const me = await api.ready();
     if (me && me.role !== "管理者") { $("#stats").textContent = `${me.name}，後台只有管理者可以進來喔。`; return; }
     BOOKS = await api.listBooks();
+    SUBMAP = await api.listSubs().catch(() => ({}));
   } catch (e) { $("#stats").textContent = "書目載入失敗：" + e.message; return; }
+  // 編輯某本書時，貼上剪貼簿裡的圖片＝換封面
+  document.addEventListener("paste", (e) => {
+    if (!cur || $("#form").hidden || !$("#form .cover-tools")) return;
+    const item = [...(e.clipboardData?.items || [])].find((x) => x.kind === "file" && x.type.startsWith("image/"));
+    if (!item) return;
+    e.preventDefault();
+    const file = item.getAsFile();
+    if (confirm(`把貼上的圖片設成《${cur.title}》的封面？`)) changeCover(async () => file, "上傳");
+  });
   ["q", "cat", "status"].forEach((id) => $("#" + id).addEventListener("input", list));
   $("#btn-new").hidden = $("#btn-music").hidden = false;
   $("#btn-new").onclick = newBook;
@@ -177,7 +262,7 @@ async function newBook() {
     <label>作者<input name="author"></label>
     <div class="f-row">
       <label>分類<select name="category">${CATEGORIES.map((c) => `<option>${c.name}</option>`).join("")}</select></label>
-      <label>子分類（小說用）<select name="sub">${SUBS.map((s) => `<option value="${s}">${s || "（無）"}</option>`).join("")}</select></label>
+      <label>子分類<select name="sub">${subOptions(CATEGORIES[0].name, "")}</select></label>
     </div>
     <div class="f-row">
       <label>套書名稱<input name="series"></label>
@@ -189,7 +274,7 @@ async function newBook() {
     <label class="check"><input type="checkbox" name="read"> 我讀過這本</label>
     <div class="up-progress" hidden><i></i><span></span></div>
     <div class="f-actions"><span></span><button class="btn primary">上架</button></div>`;
-  bindClose(f);
+  bindClose(f); bindSubs(f);
   api.folders().then((fs) => fs.filter((n) => n !== NEW_FOLDER).forEach((n) => f.elements.folder.insertAdjacentHTML("beforeend", `<option>${esc(n)}</option>`))).catch(() => {});
   let coverBlob = null, coverFromUser = false;
   const showCover = (blob) => {

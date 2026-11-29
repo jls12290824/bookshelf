@@ -1,6 +1,6 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=816b0e8b3b";
-import { sfx, holdMusic } from "./sound.js?v=816b0e8b3b";
+import { api } from "./data.js?v=c4ab3fc153";
+import { sfx, holdMusic } from "./sound.js?v=c4ab3fc153";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -433,7 +433,7 @@ async function audioReader(ctl) {
 // ───────── 側邊欄、書籤筆記
 function showSide(ctl, title, items) {
   ctl.side.innerHTML = "";
-  ctl.side.append(h("div", { class: "side-head" }, h("strong", {}, title), h("button", { class: "r-btn small", onclick: () => (ctl.side.hidden = true) }, "✕")), ...items);
+  ctl.side.append(h("div", { class: "side-head" }, h("strong", {}, title), h("button", { class: "r-btn small", onclick: () => (ctl.side.hidden = true) }, "✕")), ...items.filter(Boolean));
   ctl.side.hidden = false;
   ctl.side.animate([{ transform: "translateX(-30px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "ease-out" });
 }

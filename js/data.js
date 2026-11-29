@@ -1,5 +1,5 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=816b0e8b3b";
+import { CONFIG } from "./config.js?v=c4ab3fc153";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -46,7 +46,10 @@ const local = {
   async fetchText(path) { const r = await fetch(this.fileUrl(path)); return r.ok ? r.text() : ""; },
   async mediaSrc(path) { return this.fileUrl(path); },
   async download(path) { saveAs(this.fileUrl(path), fileName(path)); },
-  coverUrl(b) { return b.cover ? this.fileUrl(b.cover) : ""; },
+  coverUrl(b) { return b.cover ? this.fileUrl(b.cover) + (b.coverV ? "?v=" + b.coverV : "") : ""; },
+  async listSubs() { const r = await fetch("/api/subs"); return r.ok ? r.json() : {}; },
+  async addSub(category, name) { return postJson("/api/subs", { category, name }); },
+  async setCover(req) { return { ...(await postJson("/api/cover", req)), coverV: Date.now() }; },
   async listMusic() { const r = await fetch("/api/music"); return r.ok ? r.json() : []; },
   musicSrc(m) { return this.fileUrl(m.file); },
   // ── 後台上架（本機版：直接寫進電腦裡的書櫃資料夾）
@@ -85,7 +88,7 @@ const gdrive = (() => {
   const DRIVE = "https://www.googleapis.com/drive/v3/files/";
   const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.readonly";
   let tok = store.get("gtoken", null); // { t, exp, hint }
-  let musicList = null;
+  let musicList = null, subsMap = null;
   let guest = store.get("guest", false); // 訪客：不登入，用 API 金鑰讀「知道連結的人可檢視」的書檔
   const GUEST = { email: "", name: "訪客", role: "訪客" };
   let me = null;
@@ -248,8 +251,8 @@ const gdrive = (() => {
     // 訪客改用 Google 帳號登入：清掉訪客記號重新整理，登入卡片就會出現
     signIn() { store.set("guest", false); location.reload(); },
     async listBooks() {
-      const { books, music } = await call("books");
-      musicList = music || [];
+      const { books, music, subs } = await call("books");
+      musicList = music || []; subsMap = subs || {};
       ids.clear();
       books.forEach((b) => {
         const m = b.ids || {};
@@ -276,6 +279,14 @@ const gdrive = (() => {
       }
     },
     async addBook(book) { return (await call("addBook", { book })).book; },
+    async listSubs() { return subsMap || (subsMap = (await call("books")).subs || {}); },
+    async addSub(category, name) { return (subsMap = (await call("addSub", { category, name })).subs); },
+    // 換封面：書目改好後，順便把新封面的檔案 ID 記起來，不用整份書目重讀
+    async setCover(req) {
+      const book = (await call("setCover", req)).book;
+      if (book.ids && book.ids.cover) ids.set(book.cover, book.ids.cover);
+      delete book.ids; return book;
+    },
     async addMusic(m) { const x = (await call("addMusic", { music: m })).music; musicList = null; return x; },
     async saveMusic(m) { const x = (await call("saveMusic", { music: m })).music; musicList = null; return x; },
     fileUrl() { return ""; },
@@ -345,6 +356,10 @@ export const api = {
   folders: () => backend.folders(),
   uploadFile: (file, folder, name, onProgress) => backend.uploadFile(file, folder, name, onProgress),
   addBook: (b) => backend.addBook(b),
+  // 子分類 { 分類: [子分類] }、新增子分類、換封面
+  listSubs: () => backend.listSubs(),
+  addSub: (category, name) => backend.addSub(category, name),
+  setCover: (req) => backend.setCover(req),
   addMusic: (m) => backend.addMusic(m),
   saveMusic: (m) => backend.saveMusic(m),
 
