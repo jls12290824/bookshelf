@@ -1,5 +1,5 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=2d96e08e12";
+import { CONFIG } from "./config.js?v=816b0e8b3b";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -129,7 +129,7 @@ const gdrive = (() => {
         <p class="gate-note">訪客也能看書、聽說書；用 Google 帳號登入的家人還可以下載書檔、使用後台。</p>
         <p class="gate-err" role="alert"></p></div>`;
       const logo = document.querySelector(".logo-sheep");
-      if (logo) el.querySelector(".gate-logo").append(logo.cloneNode(true));
+      if (logo) { const c = logo.cloneNode(true); c.className = ""; c.src = "img/logo-512.png"; el.querySelector(".gate-logo").append(c); }
       el.querySelector(".gate-text").textContent = text;
       const btn = el.querySelector(".gate-btn"), err = el.querySelector(".gate-err"), gbtn = el.querySelector(".gate-guest");
       if (!allowGuest || !G.apiKey) { gbtn.remove(); el.querySelector(".gate-note").remove(); }
