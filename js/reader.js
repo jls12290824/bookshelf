@@ -1,6 +1,6 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=89e76f57b9";
-import { sfx } from "./sound.js?v=89e76f57b9";
+import { api } from "./data.js?v=280ac01af4";
+import { sfx } from "./sound.js?v=280ac01af4";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -266,9 +266,12 @@ async function epubReader(ctl) {
     const t = THEMES[ctl.prefs.theme], f = FONTS[ctl.prefs.font];
     rendition.themes.default({
       "html, body": { background: `${t.bg} !important`, color: `${t.fg} !important`, "font-family": `${f.css} !important`, "line-height": "1.85 !important", "writing-mode": "horizontal-tb !important", direction: "ltr !important" },
-      body: { "max-width": "40em !important", margin: "0 auto !important", padding: "28px 22px 80px !important", "box-sizing": "border-box !important" },
+      // 欄寬用 px：有些書的封面頁把字級設成 0，用 em 的話整頁寬度會變成 0
+      body: { "max-width": "680px !important", margin: "0 auto !important", padding: "28px 22px 80px !important", "box-sizing": "border-box !important" },
       "p, div, span, li": { "font-family": `${f.css} !important`, color: "inherit !important" },
-      a: { color: "#b5655a !important" }, img: { "max-width": "100% !important" },
+      a: { color: "#b5655a !important" }, img: { "max-width": "100% !important", height: "auto !important" },
+      // 捲動模式下頁面高度跟著內容走，封面常用的 height="100%" SVG 會縮成 0，改成依比例撐開
+      svg: { display: "block !important", width: "100% !important", height: "auto !important", "max-width": "100% !important" },
     });
     rendition.themes.fontSize(ctl.prefs.size + "%");
   };

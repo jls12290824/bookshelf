@@ -1,5 +1,5 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=89e76f57b9";
+import { CONFIG } from "./config.js?v=280ac01af4";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const store = {

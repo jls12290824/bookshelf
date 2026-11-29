@@ -1,5 +1,5 @@
 // 音效全部用 Web Audio 即時合成：紙張摩擦、抽書、翻頁、鉛筆，以及環境音
-import { api } from "./data.js?v=89e76f57b9";
+import { api } from "./data.js?v=280ac01af4";
 
 let ctx, master, ambBus;
 let muted = api.prefs.get("muted", false);
