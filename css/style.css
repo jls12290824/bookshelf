@@ -385,7 +385,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .detail-close { top: 8px; right: 8px; }
   .modal { align-items: start; padding: 10px; }
   .r-top { gap: 6px; padding: 6px 8px; }
-  .r-title { flex-basis: 100%; order: -1; }
+  .r-title { flex: 1 1 0; }
+  .r-title strong { font-size: 17px; }
+  .r-bar { order: 2; flex-basis: 100%; gap: 6px; }
+  .r-top .r-btn { padding: 6px 10px; }
   .epub-nav { display: none; }
   .epub-stage { margin: 6px; }
   .audio-wrap { grid-template-columns: 1fr; padding: 14px 10px 60px; }
