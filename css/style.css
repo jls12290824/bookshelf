@@ -259,6 +259,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .r-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-hand); font-weight: normal; font-size: 19px; }
 .r-where { font-size: 12.5px; opacity: .7; }
 .r-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.r-hide { margin-left: auto; }
+.reader.chrome-off { grid-template-rows: 0 1fr; }
+.reader.chrome-off .r-top { visibility: hidden; height: 0; padding: 0; border: 0; overflow: hidden; }
+.r-show {
+  display: none; position: absolute; top: 8px; right: 10px; z-index: 6; width: 40px; height: 40px; border-radius: 50%; font-size: 18px;
+  color: var(--r-fg); background: color-mix(in srgb, var(--r-chrome) 80%, transparent); border: 1.5px solid color-mix(in srgb, var(--r-fg) 35%, transparent);
+  box-shadow: 0 3px 10px -4px rgba(0, 0, 0, .35); opacity: .7;
+}
+.reader.chrome-off .r-show { display: block; animation: showIn .3s ease; }
+@keyframes showIn { from { opacity: 0; transform: translateY(-8px); } }
 .r-seg { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border: 1.5px solid color-mix(in srgb, var(--r-fg) 35%, transparent); border-radius: var(--sketch-2); }
 .r-btn {
   border: 1.5px solid color-mix(in srgb, var(--r-fg) 60%, transparent); background: transparent; border-radius: var(--sketch);

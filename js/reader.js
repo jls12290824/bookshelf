@@ -1,6 +1,6 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=1c568cc8ba";
-import { sfx, holdMusic } from "./sound.js?v=1c568cc8ba";
+import { api } from "./data.js?v=2b1e1fac03";
+import { sfx, holdMusic } from "./sound.js?v=2b1e1fac03";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -52,16 +52,20 @@ export async function openReader(book, { mode = "book" } = {}) {
   const bar = h("div", { class: "r-bar" });
   const side = h("aside", { class: "r-side", hidden: true });
   const progress = h("div", { class: "r-progress" }, h("span"));
+  // 工具列可以收起來：點書頁中間、按「收起」都可以；收起後右上角留一個小按鈕叫回來
+  const toggleChrome = (off = !root.classList.contains("chrome-off")) => root.classList.toggle("chrome-off", off);
+  const hideBtn = h("button", { class: "r-btn r-hide", title: "收起工具列（點書頁中間也可以）", onclick: () => toggleChrome(true) }, "︿ 收起");
+  const showBtn = h("button", { class: "r-show", title: "顯示工具列", "aria-label": "顯示工具列", onclick: () => toggleChrome(false) }, "☰");
   const root = h("div", { class: `reader theme-${prefs.theme}`, role: "dialog", "aria-label": "閱讀 " + book.title },
     h("header", { class: "r-top" },
-      h("button", { class: "r-btn", title: "回到書架（Esc）", onclick: () => close() }, "← 書架"), title, bar),
-    body, side, progress);
+      h("button", { class: "r-btn", title: "回到書架（Esc）", onclick: () => close() }, "← 書架"), title, bar, hideBtn),
+    body, side, progress, showBtn);
   document.getElementById("reader-root").append(root);
   document.body.classList.add("noscroll");
   root.animate([{ opacity: 0, transform: "scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" });
   sfx.open();
 
-  const ctl = { book, root, body, bar, side, title, progress, prefs, cleanup: [], where: () => ({}), goto: () => {} };
+  const ctl = { book, root, body, bar, side, title, progress, prefs, cleanup: [], where: () => ({}), goto: () => {}, toggleChrome };
   const setWhere = (txt, pct) => {
     title.querySelector(".r-where").textContent = txt || "";
     if (pct != null) progress.firstChild.style.width = (pct * 100).toFixed(1) + "%";
@@ -132,6 +136,12 @@ async function pdfReader(ctl) {
   const pagesEl = h("div", { class: "pdf-pages" });
   scroller.append(pagesEl);
   ctl.body.innerHTML = ""; ctl.body.append(scroller);
+  if (matchMedia("(pointer: coarse)").matches) scroller.addEventListener("click", (e) => {
+    if (e.target.closest("a, button, input, textarea")) return;
+    if (String(getSelection() || "").trim()) return;
+    const r = scroller.getBoundingClientRect(), x = e.clientX - r.left;
+    if (x > r.width * 0.25 && x < r.width * 0.75) ctl.toggleChrome();
+  });
 
   const pages = [];
   for (let i = 1; i <= n; i++) {
@@ -297,7 +307,7 @@ async function epubReader(ctl) {
       const sel = contents.window.getSelection();
       if (sel && String(sel).trim()) return; // 正在選字畫重點
       const w = contents.window.innerWidth, x = e.clientX;
-      if (x < w * 0.3) prev(); else if (x > w * 0.7) next();
+      if (x < w * 0.3) prev(); else if (x > w * 0.7) next(); else ctl.toggleChrome();
     });
     contents.document.addEventListener("keydown", (e) => ctl.key && ctl.key(e));
   });
@@ -332,9 +342,9 @@ async function epubReader(ctl) {
   };
   if (box()) box().addEventListener("scroll", debounce(updMore, 80), { passive: true });
   // 第一次在手機上看 EPUB：提示怎麼翻頁
-  if (touchUI && !api.prefs.get("epubHint", false)) {
-    api.prefs.set("epubHint", true);
-    const tip = h("div", { class: "epub-hint" }, "點畫面左右兩側翻頁　·　捲到章末可接下一章");
+  if (touchUI && !api.prefs.get("epubHint2", false)) {
+    api.prefs.set("epubHint2", true);
+    const tip = h("div", { class: "epub-hint" }, "點左右兩側翻頁　·　點中間收起工具列");
     stage.append(tip); setTimeout(() => tip.remove(), 4200);
   }
 
