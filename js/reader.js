@@ -1,6 +1,6 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=c4ab3fc153";
-import { sfx, holdMusic } from "./sound.js?v=c4ab3fc153";
+import { api } from "./data.js?v=1c568cc8ba";
+import { sfx, holdMusic } from "./sound.js?v=1c568cc8ba";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -260,8 +260,13 @@ async function epubReader(ctl) {
   const nextBtn = h("button", { class: "epub-nav next", "aria-label": "往後" }, "›");
   ctl.body.innerHTML = ""; ctl.body.append(prevBtn, stage, nextBtn);
 
+  // iPhone（Safari）在 sandbox 沒有 allow-scripts 的 iframe 裡，不會執行我們掛上去的點擊／滑動事件，
+  // 所以要開 allowScriptedContent；但書裡本身的 <script> 先全部拿掉，書檔不能執行任何程式
+  book.spine.hooks.serialize.register((output, section) => {
+    section.output = String(section.output || output).replace(/<script\b[\s\S]*?<\/script\s*>/gi, "").replace(/<script\b[^>]*\/>/gi, "");
+  });
   // 用「捲動閱讀」：epub.js 0.3 的分頁模式在新版 Chrome 會算錯欄寬（跳章、版面爆寬），捲動模式穩定、手機也順手
-  const rendition = book.renderTo(stage, { width: "100%", height: "100%", flow: "scrolled-doc", allowScriptedContent: false });
+  const rendition = book.renderTo(stage, { width: "100%", height: "100%", flow: "scrolled-doc", allowScriptedContent: true });
   const applyStyle = () => {
     const t = THEMES[ctl.prefs.theme], f = FONTS[ctl.prefs.font];
     rendition.themes.default({
@@ -275,13 +280,24 @@ async function epubReader(ctl) {
     });
     rendition.themes.fontSize(ctl.prefs.size + "%");
   };
+  // 手機：點畫面左 30%／右 30% 翻頁，中間不動；左右滑也可以（要明顯是橫向滑，才不會跟上下捲動搶）
+  const touchUI = matchMedia("(pointer: coarse)").matches;
   rendition.hooks.content.register((contents) => {
     contents.addStylesheet(FONT_CSS);
-    let x0 = null;
-    contents.document.addEventListener("touchstart", (e) => (x0 = e.changedTouches[0].clientX), { passive: true });
-    contents.document.addEventListener("touchend", (e) => {
-      if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
-      if (Math.abs(dx) > 50) (dx < 0 ? next : prev)();
+    const doc = contents.document;
+    let x0 = null, y0 = null;
+    doc.addEventListener("touchstart", (e) => { x0 = e.changedTouches[0].clientX; y0 = e.changedTouches[0].clientY; }, { passive: true });
+    doc.addEventListener("touchend", (e) => {
+      if (x0 == null) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
+    });
+    if (touchUI) doc.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest("a")) return;
+      const sel = contents.window.getSelection();
+      if (sel && String(sel).trim()) return; // 正在選字畫重點
+      const w = contents.window.innerWidth, x = e.clientX;
+      if (x < w * 0.3) prev(); else if (x > w * 0.7) next();
     });
     contents.document.addEventListener("keydown", (e) => ctl.key && ctl.key(e));
   });
@@ -307,6 +323,21 @@ async function epubReader(ctl) {
   };
   prevBtn.onclick = prev; nextBtn.onclick = next;
 
+  // 捲到章末：出現「下一章」按鈕
+  const more = h("button", { class: "epub-more", onclick: () => next() }, "下一章 ›");
+  more.hidden = true; stage.append(more);
+  const updMore = () => {
+    const c = box();
+    more.hidden = !(c && here && !here.atEnd && c.scrollTop + c.clientHeight >= c.scrollHeight - 12);
+  };
+  if (box()) box().addEventListener("scroll", debounce(updMore, 80), { passive: true });
+  // 第一次在手機上看 EPUB：提示怎麼翻頁
+  if (touchUI && !api.prefs.get("epubHint", false)) {
+    api.prefs.set("epubHint", true);
+    const tip = h("div", { class: "epub-hint" }, "點畫面左右兩側翻頁　·　捲到章末可接下一章");
+    stage.append(tip); setTimeout(() => tip.remove(), 4200);
+  }
+
   let toc = [], here = null, pct = saved ? saved.pct || 0 : 0;
   const chapterOf = (href) => {
     const clean = (s) => (s || "").split("#")[0].split("/").pop();
@@ -319,6 +350,7 @@ async function epubReader(ctl) {
     const ch = chapterOf(loc.start.href);
     ctl.setWhere(`${ch}${book.locations.length() ? "　" + Math.round(pct * 100) + "%" : ""}`, pct);
     api.progress.set(ctl.book.id, { cfi: loc.start.cfi, pct: Math.max(pct, 0.006) });
+    setTimeout(updMore, 300);
   });
   book.loaded.navigation.then((nav) => {
     toc = nav.toc || [];
