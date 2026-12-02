@@ -1,5 +1,5 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=27c148a870";
+import { CONFIG } from "./config.js?v=fc6b76b6af";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -48,6 +48,9 @@ const local = {
   async download(path) { saveAs(this.fileUrl(path), fileName(path)); },
   coverUrl(b) { return b.cover ? this.fileUrl(b.cover) + (b.coverV ? "?v=" + b.coverV : "") : ""; },
   async listSubs() { const r = await fetch("/api/subs"); return r.ok ? r.json() : {}; },
+  canSync: () => true, // 本機測試：個人資料存到 dev server
+  async userGet() { const r = await fetch("/api/userdata"); return r.ok ? r.json() : {}; },
+  async userPut(items) { return postJson("/api/userdata", { items }); },
   async addSub(category, name) { return postJson("/api/subs", { category, name }); },
   async setCover(req) { return { ...(await postJson("/api/cover", req)), coverV: Date.now() }; },
   async listMusic() { const r = await fetch("/api/music"); return r.ok ? r.json() : []; },
@@ -248,6 +251,9 @@ const gdrive = (() => {
     user: () => me,
     isGuest: () => guest,
     canDownload: () => !guest, // 下載只給登入的家人
+    canSync: () => !guest && !!me, // 個人資料同步只給登入的人
+    async userGet() { return (await call("userGet")).data || {}; },
+    async userPut(items) { return (await call("userPut", { items })).data || {}; },
     // 訪客改用 Google 帳號登入：清掉訪客記號重新整理，登入卡片就會出現
     signIn() { store.set("guest", false); location.reload(); },
     async listBooks() {
@@ -334,6 +340,89 @@ const gdrive = (() => {
 
 const backend = CONFIG.backend === "google" ? gdrive : local;
 
+// ───────── 個人資料同步：筆記、閱讀進度、讀過／收藏
+// 先存在這台裝置（localStorage），登入的人再同步到雲端；每個 key 記最後修改時間，新的蓋掉舊的。
+// 從沒同步過的資料第一次遇到雲端版本時用「合併」，才不會把手機、電腦各自寫的筆記蓋掉。
+const SYNC_RE = /^(notes:|progress:|myshelf$)/;
+const sync = (() => {
+  let meta = store.get("sync:meta", {}); // key → 這台裝置最後修改（或從雲端拿到）的時間
+  let dirty = new Set(store.get("sync:dirty", []));
+  let timer = null, pushing = null, lastPull = 0;
+  const listeners = new Set();
+  const saveMeta = () => { store.set("sync:meta", meta); store.set("sync:dirty", [...dirty]); };
+  const on = () => !!(backend.canSync && backend.canSync());
+  const localKeys = () => { const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (SYNC_RE.test(k)) out.push(k); } return out; };
+
+  function set(key, v) {
+    store.set(key, v);
+    meta[key] = Date.now(); dirty.add(key); saveMeta();
+    schedule();
+  }
+  function schedule(ms = 4000) { if (!on()) return; clearTimeout(timer); timer = setTimeout(push, ms); }
+
+  // 從沒同步過的資料遇到雲端版本：合併兩邊
+  function merge(key, mine, theirs) {
+    if (key.startsWith("notes:")) {
+      const seen = new Set(), out = [];
+      for (const n of [...(theirs || []), ...(mine || [])]) if (n && !seen.has(n.at)) { seen.add(n.at); out.push(n); }
+      return out.sort((a, z) => z.at - a.at);
+    }
+    if (key === "myshelf") {
+      const a = mine || {}, b = theirs || {};
+      return { read: { ...(a.read || {}), ...(b.read || {}) }, fav: { ...(a.fav || {}), ...(b.fav || {}) } };
+    }
+    return (mine && theirs && (mine.at || 0) > (theirs.at || 0)) ? mine : theirs; // 閱讀進度：讀得比較近的那份
+  }
+
+  async function pull() {
+    if (!on()) return false;
+    lastPull = Date.now();
+    const remote = await backend.userGet();
+    let changed = false;
+    for (const [k, it] of Object.entries(remote || {})) {
+      if (!SYNC_RE.test(k) || !it) continue;
+      const mine = store.get(k, null), mt = meta[k];
+      if (mt && mt >= it.t) continue; // 這台的比較新，等一下推上去
+      if (!mt && mine != null) {
+        const m = merge(k, mine, it.v);
+        store.set(k, m); meta[k] = Date.now();
+        if (JSON.stringify(m) !== JSON.stringify(it.v)) dirty.add(k); else meta[k] = it.t;
+      } else { store.set(k, it.v); meta[k] = it.t; dirty.delete(k); }
+      changed = true;
+    }
+    // 這台有、雲端沒有、也從沒同步過的資料：推上去
+    for (const k of localKeys()) if (!meta[k] && !(remote && remote[k])) { meta[k] = Date.now(); dirty.add(k); }
+    saveMeta();
+    if (dirty.size) await push();
+    if (changed) listeners.forEach((f) => { try { f(); } catch {} });
+    return changed;
+  }
+
+  async function push() {
+    clearTimeout(timer);
+    if (!on() || !dirty.size) return;
+    if (pushing) return pushing.then(() => push());
+    const keys = [...dirty], items = {};
+    for (const k of keys) items[k] = { v: store.get(k, null), t: meta[k] || Date.now() };
+    pushing = (async () => {
+      try {
+        await backend.userPut(items);
+        for (const k of keys) if (items[k].t === meta[k]) dirty.delete(k); // 推的途中又改過的，下次再推
+        saveMeta();
+      } catch (e) { console.warn("同步失敗，稍後再試", e); schedule(30000); }
+    })();
+    try { await pushing; } finally { pushing = null; }
+  }
+
+  // 切回這個分頁時拿一次雲端的新資料；離開時把還沒推的推上去
+  document.addEventListener("visibilitychange", () => {
+    if (!on()) return;
+    if (document.visibilityState === "hidden") push();
+    else if (Date.now() - lastPull > 30000) pull().catch(() => {});
+  });
+  return { set, pull, push, onChange: (f) => listeners.add(f), enabled: on };
+})();
+
 export const api = {
   ready: () => backend.ready(),
   user: () => backend.user(),
@@ -363,10 +452,11 @@ export const api = {
   addMusic: (m) => backend.addMusic(m),
   saveMusic: (m) => backend.saveMusic(m),
 
-  // 個人資料（閱讀進度、書籤筆記、讀過、最愛）：先存在本機，部署後同步到雲端
+  // 個人資料（閱讀進度、書籤筆記、讀過、最愛）：先存在本機，登入的人同步到雲端
+  sync: { pull: () => sync.pull(), push: () => sync.push(), onChange: (f) => sync.onChange(f), enabled: () => sync.enabled() },
   progress: {
     get: (id) => store.get("progress:" + id, null),
-    set: (id, v) => { store.set("progress:" + id, { ...v, at: Date.now() }); },
+    set: (id, v) => { sync.set("progress:" + id, { ...v, at: Date.now() }); },
     all() {
       const out = {};
       for (let i = 0; i < localStorage.length; i++) {
@@ -378,11 +468,20 @@ export const api = {
   },
   notes: {
     get: (id) => store.get("notes:" + id, []),
-    set: (id, list) => store.set("notes:" + id, list),
+    set: (id, list) => sync.set("notes:" + id, list),
+    // 所有有筆記的書：{ id: [筆記…] }
+    all() {
+      const out = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k.startsWith("notes:")) { const l = store.get(k, []); if (l.length) out[k.slice(6)] = l; }
+      }
+      return out;
+    },
   },
   shelf: {
     get: () => store.get("myshelf", { read: {}, fav: {} }),
-    set: (v) => store.set("myshelf", v),
+    set: (v) => sync.set("myshelf", v),
   },
   prefs: {
     get: (k, d) => store.get("pref:" + k, d),

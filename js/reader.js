@@ -1,6 +1,7 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=27c148a870";
-import { sfx, holdMusic } from "./sound.js?v=27c148a870";
+import { api } from "./data.js?v=fc6b76b6af";
+import { sfx, holdMusic } from "./sound.js?v=fc6b76b6af";
+import { exportMd } from "./notes.js?v=fc6b76b6af";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -43,7 +44,7 @@ const fmtTime = (s) => { s = Math.max(0, Math.floor(s || 0)); const m = Math.flo
 
 let current = null;
 
-export async function openReader(book, { mode = "book" } = {}) {
+export async function openReader(book, { mode = "book", jump = null } = {}) {
   if (current) current.close();
   const prefs = { theme: api.prefs.get("theme", "paper"), font: api.prefs.get("font", "kai"), size: api.prefs.get("fontSize", 100) };
   const title = h("div", { class: "r-title" }, h("strong", {}, book.title), h("span", { class: "r-where" }, ""));
@@ -96,6 +97,7 @@ export async function openReader(book, { mode = "book" } = {}) {
     else if (/\.pdf$/i.test(book.file)) await pdfReader(ctl);
     else if (/\.epub$/i.test(book.file)) await epubReader(ctl);
     if (mode !== "audio") addNotesTools(ctl);
+    if (jump && mode !== "audio") ctl.goto(jump); // 從筆記面板點進來：跳到那則筆記的位置
   } catch (e) {
     console.error(e);
     body.innerHTML = "";
@@ -501,11 +503,4 @@ function addNotesTools(ctl) {
     ]);
   };
   ctl.bar.append(h("button", { class: "r-btn", title: "書籤與筆記", onclick: render }, "🔖 筆記"));
-}
-
-function exportMd(book, notes) {
-  const md = [`# 《${book.title}》讀書筆記`, book.author ? `作者：${book.author}` : "", "",
-    ...notes.slice().reverse().map((n) => `## ${n.where.label}\n\n${n.text || "（書籤）"}\n\n<sub>${new Date(n.at).toLocaleString("zh-TW")}</sub>\n`)].join("\n");
-  const a = h("a", { href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `${book.title}-筆記.md` });
-  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }

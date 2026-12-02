@@ -1,8 +1,9 @@
-import { api } from "./data.js?v=27c148a870";
-import { CATEGORIES, catOf } from "./config.js?v=27c148a870";
-import { coverEl } from "./covers.js?v=27c148a870";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=27c148a870";
-import { openReader } from "./reader.js?v=27c148a870";
+import { api } from "./data.js?v=fc6b76b6af";
+import { CATEGORIES, catOf } from "./config.js?v=fc6b76b6af";
+import { coverEl } from "./covers.js?v=fc6b76b6af";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=fc6b76b6af";
+import { openReader } from "./reader.js?v=fc6b76b6af";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=fc6b76b6af";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -225,7 +226,13 @@ function renderMe() {
     list.length ? shelf(list) : h("p", { class: "empty" }, empty));
   v.append(block("📖 正在讀", cont, "還沒有讀到一半的書。"),
     block("❤️ 我的收藏", fav, "在書的介紹頁按「收藏」，就會放到這裡。"),
-    block("✓ 讀過了", read, "讀完的書會出現在這裡。"));
+    block("✓ 讀過了", read, "讀完的書會出現在這裡。"),
+    notebookSection(BOOKS, { open: (book, at) => {
+      const before = JSON.stringify(api.notes.get(book.id));
+      openNotebook(book, { focusAt: at,
+        onJump: (where) => openReader(book, { mode: "book", jump: where }),
+        onClose: () => { if (JSON.stringify(api.notes.get(book.id)) !== before && !document.querySelector(".reader")) route(true); } });
+    } }));
 }
 
 // ── 書籍詳細頁（從書架飛出、翻開）
@@ -246,6 +253,11 @@ function openDetail(id, fromEl) {
   const readBtn = h("button", { class: "btn ghost", onclick: () => {
     const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil();
     readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
+  const noteLabel = () => { const n = noteCount(b.id); return n ? `🔖 筆記（${n}）` : "🔖 筆記"; };
+  const noteBtn = h("button", { class: "btn ghost", title: "看這本書的筆記", onclick: () => openNotebook(b, {
+    onJump: (where) => { closeDetail(); openReader(b, { mode: "book", jump: where }); },
+    onClose: () => (noteBtn.textContent = noteLabel()),
+  }) }, noteLabel());
   const dlLabel = "⬇ 下載" + (b.format && b.format !== "AUDIO" ? " " + b.format : "");
   const dlBtn = !b.file ? null : !api.canDownload()
     ? h("button", { class: "btn ghost", title: "下載書檔只開放給用 Google 帳號登入的家人", onclick: () => api.signIn() }, "🔒 登入後可下載")
@@ -273,7 +285,7 @@ function openDetail(id, fromEl) {
     h("div", { class: "detail-actions" },
       canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
       b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
-      favBtn, readBtn, dlBtn),
+      favBtn, readBtn, b.format === "AUDIO" ? null : noteBtn, dlBtn),
     vols.length > 1 ? h("div", { class: "vols" },
       h("div", { class: "vols-title" }, `${b.series}・共 ${vols.length} 集`),
       h("div", { class: "vols-row" }, vols.map((x) => h("button", {
@@ -426,5 +438,9 @@ async function init() {
   window.addEventListener("hashchange", () => route());
   window.addEventListener("reader-closed", () => route(true));
   route();
+  // 登入的人：拿雲端的筆記、進度、讀過／收藏；有新的就重畫（閱讀器或介紹頁開著時不打擾）
+  const quiet = () => document.querySelector(".reader, .modal, .nb-modal");
+  api.sync.onChange(() => { if (!quiet()) route(true); });
+  if (api.sync.enabled()) api.sync.pull().catch((e) => console.warn("同步失敗", e));
 }
 init();
