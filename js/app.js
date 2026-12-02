@@ -1,8 +1,8 @@
-import { api } from "./data.js?v=a0685d2bf5";
-import { CATEGORIES, catOf } from "./config.js?v=a0685d2bf5";
-import { coverEl } from "./covers.js?v=a0685d2bf5";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=a0685d2bf5";
-import { openReader } from "./reader.js?v=a0685d2bf5";
+import { api } from "./data.js?v=27c148a870";
+import { CATEGORIES, catOf } from "./config.js?v=27c148a870";
+import { coverEl } from "./covers.js?v=27c148a870";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=27c148a870";
+import { openReader } from "./reader.js?v=27c148a870";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {

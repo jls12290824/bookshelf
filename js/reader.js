@@ -1,6 +1,6 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=a0685d2bf5";
-import { sfx, holdMusic } from "./sound.js?v=a0685d2bf5";
+import { api } from "./data.js?v=27c148a870";
+import { sfx, holdMusic } from "./sound.js?v=27c148a870";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {
@@ -310,6 +310,14 @@ async function epubReader(ctl) {
       if (x < w * 0.3) prev(); else if (x > w * 0.7) next(); else ctl.toggleChrome();
     });
     contents.document.addEventListener("keydown", (e) => ctl.key && ctl.key(e));
+    // 章末放「下一章」按鈕：接在文字後面、跟著一起捲動，不會蓋到字（最後一章不放）
+    if (contents.sectionIndex != null && contents.sectionIndex < book.spine.length - 1) {
+      const btn = doc.createElement("button");
+      btn.textContent = "下一章 ›";
+      btn.setAttribute("style", "display:block;margin:48px auto 8px;padding:10px 30px;font:inherit;font-size:16px;color:inherit;background:transparent;border:2px solid currentColor;border-radius:99px;cursor:pointer;opacity:.8");
+      btn.addEventListener("click", (e) => { e.stopPropagation(); nextChapter(); });
+      doc.body.append(btn);
+    }
   });
   applyStyle();
   const saved = api.progress.get(ctl.book.id);
@@ -326,6 +334,7 @@ async function epubReader(ctl) {
     if (c && c.scrollTop + c.clientHeight < c.scrollHeight - 8) { c.scrollBy({ top: c.clientHeight * 0.88, behavior: "smooth" }); sfx.flip(); }
     else if (here && !here.atEnd) { turn(1); rendition.next().then(() => box() && (box().scrollTop = 0)); }
   };
+  const nextChapter = () => { if (here && !here.atEnd) { turn(1); rendition.next().then(() => box() && (box().scrollTop = 0)); } };
   const prev = () => {
     const c = box();
     if (c && c.scrollTop > 8) { c.scrollBy({ top: -c.clientHeight * 0.88, behavior: "smooth" }); sfx.flip(); }
@@ -333,14 +342,6 @@ async function epubReader(ctl) {
   };
   prevBtn.onclick = prev; nextBtn.onclick = next;
 
-  // 捲到章末：出現「下一章」按鈕
-  const more = h("button", { class: "epub-more", onclick: () => next() }, "下一章 ›");
-  more.hidden = true; stage.append(more);
-  const updMore = () => {
-    const c = box();
-    more.hidden = !(c && here && !here.atEnd && c.scrollTop + c.clientHeight >= c.scrollHeight - 12);
-  };
-  if (box()) box().addEventListener("scroll", debounce(updMore, 80), { passive: true });
   // 第一次在手機上看 EPUB：提示怎麼翻頁
   if (touchUI && !api.prefs.get("epubHint2", false)) {
     api.prefs.set("epubHint2", true);
@@ -360,7 +361,6 @@ async function epubReader(ctl) {
     const ch = chapterOf(loc.start.href);
     ctl.setWhere(`${ch}${book.locations.length() ? "　" + Math.round(pct * 100) + "%" : ""}`, pct);
     api.progress.set(ctl.book.id, { cfi: loc.start.cfi, pct: Math.max(pct, 0.006) });
-    setTimeout(updMore, 300);
   });
   book.loaded.navigation.then((nav) => {
     toc = nav.toc || [];
