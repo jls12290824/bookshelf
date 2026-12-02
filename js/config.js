@@ -27,5 +27,6 @@ export const CATEGORIES = [
   { name: "生活・人生", icon: "☕", color: "#c49a6c", blurb: "生活、感情與健康" },
   { name: "AI・未來", icon: "🤖", color: "#8590c4", blurb: "AI 工具與未來趨勢" },
   { name: "小說", icon: "⚔️", color: "#b5655a", blurb: "武俠、奇幻、科幻懸疑與愛情" },
+  { name: "雜誌・刊物", icon: "📰", color: "#6f8f9a", blurb: "商業雜誌與期刊" },
 ];
 export const catOf = (name) => CATEGORIES.find((c) => c.name === name) || { name, icon: "📚", color: "#a98b6d" };

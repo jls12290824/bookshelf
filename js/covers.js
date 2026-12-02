@@ -1,5 +1,5 @@
 // 沒有封面的書：自動畫一張手繪風封面（書名直排、水彩色塊、手繪邊框）
-import { catOf } from "./config.js?v=8b6eb1bba8";
+import { catOf } from "./config.js?v=a0685d2bf5";
 
 function hash(s) { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.codePointAt(0), 16777619); return h >>> 0; }
 function rng(seed) { return () => ((seed = Math.imul(seed ^ (seed >>> 15), 1 | seed) + 0x6d2b79f5) >>> 0) / 4294967296; }
