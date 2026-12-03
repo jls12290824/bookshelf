@@ -1,7 +1,7 @@
 // 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=fc6b76b6af";
-import { sfx, holdMusic } from "./sound.js?v=fc6b76b6af";
-import { exportMd } from "./notes.js?v=fc6b76b6af";
+import { api } from "./data.js?v=1af5454336";
+import { sfx, holdMusic } from "./sound.js?v=1af5454336";
+import { exportMd } from "./notes.js?v=1af5454336";
 
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const LIBS = {

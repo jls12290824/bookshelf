@@ -1,7 +1,8 @@
 // 後台：書目清單與編輯、上架新書、管理背景音樂
-import { api } from "./data.js?v=fc6b76b6af";
-import { CATEGORIES } from "./config.js?v=fc6b76b6af";
-import { coverEl } from "./covers.js?v=fc6b76b6af";
+import { api } from "./data.js?v=1af5454336";
+import { CATEGORIES } from "./config.js?v=1af5454336";
+import { coverEl } from "./covers.js?v=1af5454336";
+import { readBook, guessFields } from "./bookmeta.js?v=1af5454336";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false, busy = false;
@@ -198,44 +199,8 @@ async function init() {
 
 // ───────── 上架新書
 const NEW_FOLDER = "新上架";
-const loaded = {};
-const loadScript = (src) => (loaded[src] ||= new Promise((ok, no) => {
-  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("載入元件失敗")); document.head.append(s);
-}));
-// 檔名「書名_作者.pdf」→ 拆出書名與作者
-function guessMeta(name) {
-  const base = name.replace(/\.[^.]+$/, "").replace(/^apk\.tw_/i, "").trim();
-  const m = base.match(/^(.+?)[_＿](.+)$/);
-  return m ? { title: m[1].trim(), author: m[2].trim() } : { title: base, author: "" };
-}
 // 沒給封面：PDF 拿第一頁、EPUB 拿書裡的封面圖
-async function autoCover(file) {
-  try {
-    if (/\.pdf$/i.test(file.name)) {
-      const P = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
-      await loadScript(P + "pdf.min.js");
-      const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = P + "pdf.worker.min.js";
-      const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-      const page = await doc.getPage(1), v0 = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: 600 / v0.width });
-      const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
-      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
-      doc.destroy();
-      return await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
-    }
-    if (/\.epub$/i.test(file.name)) {
-      await loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js");
-      await loadScript("https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js");
-      const book = window.ePub(await file.arrayBuffer());
-      await book.ready;
-      const url = await book.coverUrl();
-      const blob = url ? await (await fetch(url)).blob() : null;
-      book.destroy();
-      return blob;
-    }
-  } catch (e) { console.warn("產生封面失敗", e); }
-  return null;
-}
+async function autoCover(file) { return (await readBook(file)).cover; }
 
 function closeBtn() { return `<button type="button" class="btn small f-close" title="關閉">✕</button>`; }
 function bindClose(f) { f.querySelector(".f-close").onclick = () => { if (busy) return; if (dirty && !confirm("還沒儲存，確定要關閉嗎？")) return; dirty = false; f.hidden = true; cur = null; list(); }; }
@@ -252,6 +217,7 @@ async function newBook() {
   f.innerHTML = `
     <div class="f-title"><h2>＋ 上架新書</h2>${closeBtn()}</div>
     <label class="drop">書檔（PDF 或 EPUB）<input name="file" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" required></label>
+    <p class="hint auto-hint" hidden></p>
     <div class="f-head"><div class="fc new-cover"><span>封面</span></div>
       <div class="cover-opts">
         <label>書封圖片（可以不給，會自動用第一頁）<input name="cover" type="file" accept="image/*"></label>
@@ -282,15 +248,38 @@ async function newBook() {
     box.innerHTML = blob ? `<img src="${URL.createObjectURL(blob)}" alt="">` : "<span>封面</span>";
   };
   f.oninput = () => (dirty = true);
+  // 使用者自己動過的欄位，自動帶入就不再覆蓋
+  const touched = new Set();
+  f.addEventListener("input", (e) => e.isTrusted && e.target.name && touched.add(e.target.name));
+  f.addEventListener("change", (e) => e.isTrusted && e.target.name && touched.add(e.target.name));
   f.elements.file.onchange = async () => {
     const file = f.elements.file.files[0]; if (!file) return;
-    const g = guessMeta(file.name);
-    if (!f.elements.title.value) f.elements.title.value = g.title;
-    if (!f.elements.author.value) f.elements.author.value = g.author;
-    if (!coverFromUser) {
-      f.querySelector(".new-cover").innerHTML = "<span>封面產生中…</span>";
-      coverBlob = await autoCover(file); showCover(coverBlob);
+    touched.delete("file");
+    const hint = f.querySelector(".auto-hint");
+    hint.hidden = false; hint.textContent = "📖 正在讀取書檔資料…";
+    if (!coverFromUser) f.querySelector(".new-cover").innerHTML = "<span>封面產生中…</span>";
+    const { cover, meta } = await readBook(file);
+    if (f.elements.file.files[0] !== file) return; // 讀取期間又換了檔案
+    if (!coverFromUser) { coverBlob = cover; showCover(coverBlob); }
+    const g = guessFields(file.name, meta, BOOKS, CATEGORIES), el = f.elements, filled = [];
+    const put = (name, label, v) => {
+      if (v == null || v === "" || touched.has(name)) return;
+      el[name].value = v; filled.push(label);
+    };
+    put("title", "書名", g.title);
+    put("author", "作者", g.author);
+    if (!touched.has("category") && g.category) {
+      el.category.value = g.category; el.category.dispatchEvent(new Event("change"));
+      filled.push(`分類（${g.catWhy}）`);
     }
+    if (!touched.has("sub") && g.sub && (SUBMAP[el.category.value] || []).includes(g.sub)) { el.sub.value = g.sub; el.sub.dispatchEvent(new Event("change")); filled.push("子分類"); }
+    put("series", "套書", g.series);
+    put("vol", "集數", g.vol);
+    put("tagline", "一句話推薦", g.tagline);
+    put("desc", "簡介", g.desc);
+    put("tags", "標籤", g.tags.join(", "));
+    hint.textContent = filled.length ? `📖 已自動帶入：${filled.join("、")}。請檢查一下再上架。` : "📖 書檔裡沒有可用的資料，請手動填寫。";
+    if (!g.desc) hint.textContent += " 簡介留空的話，會標成「AI 初稿」待補。";
   };
   f.elements.cover.onchange = () => {
     const c = f.elements.cover.files[0]; coverFromUser = !!c;
