@@ -1,9 +1,9 @@
-import { api } from "./data.js?v=1af5454336";
-import { CATEGORIES, catOf } from "./config.js?v=1af5454336";
-import { coverEl } from "./covers.js?v=1af5454336";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=1af5454336";
-import { openReader } from "./reader.js?v=1af5454336";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=1af5454336";
+import { api } from "./data.js?v=fbc738037c";
+import { CATEGORIES, catOf } from "./config.js?v=fbc738037c";
+import { coverEl } from "./covers.js?v=fbc738037c";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=fbc738037c";
+import { openReader } from "./reader.js?v=fbc738037c";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=fbc738037c";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -100,7 +100,7 @@ function squiggle(color) {
 function renderChips(active) {
   const chips = $("#chips"); chips.innerHTML = "";
   const mk = (label, href, key) => h("a", { class: "chip" + (active === key ? " on" : ""), href, onclick: () => sfx.pencil() }, label);
-  chips.append(mk("📚 全部書架", "#/", "home"), mk("🔖 我的書", "#/me", "me"));
+  chips.append(mk("📚 全部書架", "#/", "home"), mk("📖 全部書籍", "#/all", "all"), mk("🔖 我的書", "#/me", "me"));
   CATEGORIES.forEach((c) => chips.append(mk(`${c.icon} ${c.name}`, "#/c/" + encodeURIComponent(c.name), c.name)));
   // 手機上分類是一列可以左右滑的：把目前的分類捲到中間，左右兩邊有東西時淡出提示
   const on = chips.querySelector(".on");
@@ -190,6 +190,19 @@ function renderList(title, icon, color, list, sub, key) {
     });
   } else v.append(h("section", { class: "shelf-section" }, shelf(list)));
   v.append(h("div", { class: "cards" }, shelfItems(list).map(({ book }) => card(book))));
+}
+
+// 全部書籍：依上架順序（書號）排成格子，只放封面、書名、作者
+function renderAll() {
+  renderChips("all");
+  const v = $("#view"); v.innerHTML = "";
+  const num = (b) => parseInt(String(b.id).replace(/\D/g, ""), 10) || 0;
+  const list = [...BOOKS].sort((a, z) => num(a) - num(z));
+  v.append(sectionHead("📖", "全部書籍", "#c9894b", `依上架順序 · 共 ${list.length} 本`));
+  v.append(h("div", { class: "all-grid" }, list.map((b) => h("div", { class: "all-item" },
+    bookEl(b),
+    h("button", { class: "all-title", onclick: () => openDetail(b.id, null) }, b.title),
+    h("div", { class: "all-author" }, b.author ? "作者：" + b.author : "")))));
 }
 
 function renderCategory(name) {
@@ -341,6 +354,7 @@ function route(keepScroll) {
   if (parts[0] === "c" && parts[1]) renderCategory(parts[1]);
   else if (parts[0] === "s" && parts[1]) renderSearch(parts[1]);
   else if (parts[0] === "me") renderMe();
+  else if (parts[0] === "all") renderAll();
   else renderHome();
   if (keepScroll === true) window.scrollTo({ top: y, behavior: "instant" });
   else if (!query) window.scrollTo({ top: 0, behavior: "instant" });

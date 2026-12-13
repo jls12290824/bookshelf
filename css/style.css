@@ -109,6 +109,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sec-more:hover { text-decoration: underline wavy; }
 .sub-title { font-family: var(--font-hand); font-weight: normal; font-size: 21px; margin: 18px 0 0; }
 
+/* ── 全部書籍（格子） */
+.all-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 30px 22px; margin-top: 22px; }
+.all-item { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.all-item .book { --book-h: 172px; width: 116px; transform: rotate(0); }
+.all-item .book:hover, .all-item .book:focus-visible { transform: translateY(-6px) rotate(-1.5deg); }
+.all-item .book-tip { display: none; }
+.all-title { text-align: left; border: 0; background: none; padding: 0; margin-top: 8px; font: inherit; font-weight: 700; line-height: 1.4; color: var(--ink); cursor: pointer; }
+.all-title:hover { color: var(--rust); }
+.all-author { font-size: 13.5px; color: var(--ink-2); }
+@media (max-width: 640px) {
+  .all-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 24px 14px; }
+  .all-item .book { width: 96px; --book-h: 142px; }
+  .all-title { font-size: 14.5px; }
+  .all-author { font-size: 12.5px; }
+}
+
 /* ── 書架 */
 .shelf { position: relative; margin-top: 4px; }
 .shelf-books {
