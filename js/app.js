@@ -1,9 +1,9 @@
-import { api } from "./data.js?v=fbc738037c";
-import { CATEGORIES, catOf } from "./config.js?v=fbc738037c";
-import { coverEl } from "./covers.js?v=fbc738037c";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=fbc738037c";
-import { openReader } from "./reader.js?v=fbc738037c";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=fbc738037c";
+import { api } from "./data.js?v=83f423da7a";
+import { CATEGORIES, catOf } from "./config.js?v=83f423da7a";
+import { coverEl } from "./covers.js?v=83f423da7a";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=83f423da7a";
+import { openReader } from "./reader.js?v=83f423da7a";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=83f423da7a";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -80,8 +80,8 @@ function drawPlank(svg) {
 }
 const plankRO = new ResizeObserver((entries) => entries.forEach((e) => drawPlank(e.target)));
 
-function shelf(list, opts = {}) {
-  const row = h("div", { class: "shelf-books" }, shelfItems(list).map(({ book, stack }) => bookEl(book, { stack, ...opts })));
+function shelf(list, { items = shelfItems(list), ...opts } = {}) {
+  const row = h("div", { class: "shelf-books" }, items.map(({ book, stack }) => bookEl(book, { stack, ...opts })));
   const plank = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   plank.setAttribute("class", "plank"); plank.setAttribute("preserveAspectRatio", "none");
   plankRO.observe(plank);
@@ -130,6 +130,22 @@ function todayPick() {
   return pool[(seed * 2654435761 >>> 0) % pool.length];
 }
 
+// 書號就是上架順序
+const bookNo = (b) => parseInt(String(b.id).replace(/\D/g, ""), 10) || 0;
+
+// 最新上架：同一套書只放一本，標出全套幾集
+function newest(n = 12) {
+  const seen = new Set(), out = [];
+  for (const b of [...BOOKS].sort((a, z) => bookNo(z) - bookNo(a))) {
+    if (b.series && seen.has(b.series)) continue;
+    if (b.series) seen.add(b.series);
+    const vols = b.series ? seriesOf(b) : [];
+    out.push(vols.length > 1 ? { book: vols[0], stack: vols.length } : { book: b, stack: 0 });
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
 function renderHome() {
   renderChips("home");
   const v = $("#view"); v.innerHTML = "";
@@ -148,6 +164,7 @@ function renderHome() {
 
   const cont = continueReading();
   if (cont.length) v.append(h("section", { class: "shelf-section" }, sectionHead("📖", "繼續閱讀", "#c9894b", "上次讀到一半的書"), shelf(cont)));
+  v.append(h("section", { class: "shelf-section" }, sectionHead("🆕", "最新上架", "#c0623f", "剛放上書櫃的書", "#/all?sort=new"), shelf([], { items: newest() })));
 
   CATEGORIES.forEach((c) => {
     const list = BOOKS.filter((b) => b.category === c.name);
@@ -192,17 +209,62 @@ function renderList(title, icon, color, list, sub, key) {
   v.append(h("div", { class: "cards" }, shelfItems(list).map(({ book }) => card(book))));
 }
 
-// 全部書籍：依上架順序（書號）排成格子，只放封面、書名、作者
-function renderAll() {
+// 全部書籍：排成格子，只放封面、書名、作者。預設依上架順序（書號），可以換排序和篩選
+const SORTS = {
+  old: ["上架順序（舊到新）", (a, z) => bookNo(a) - bookNo(z)],
+  new: ["最新上架在前", (a, z) => bookNo(z) - bookNo(a)],
+  title: ["依書名", (a, z) => a.title.localeCompare(z.title, "zh-Hant") || bookNo(a) - bookNo(z)],
+  author: ["依作者", (a, z) => (a.author || "").localeCompare(z.author || "", "zh-Hant") || bookNo(a) - bookNo(z)],
+};
+const SHOWS = {
+  all: ["讀過、沒讀過都看", () => true],
+  unread: ["還沒讀過", (b) => !isRead(b)],
+  read: ["讀過了", (b) => isRead(b)],
+  fav: ["我的收藏", (b) => !!myShelf().fav[b.id]],
+};
+const allView = { sort: "old", cat: "", show: "all" };
+function renderAll(sort) {
+  if (SORTS[sort]) allView.sort = sort;
   renderChips("all");
   const v = $("#view"); v.innerHTML = "";
-  const num = (b) => parseInt(String(b.id).replace(/\D/g, ""), 10) || 0;
-  const list = [...BOOKS].sort((a, z) => num(a) - num(z));
-  v.append(sectionHead("📖", "全部書籍", "#c9894b", `依上架順序 · 共 ${list.length} 本`));
-  v.append(h("div", { class: "all-grid" }, list.map((b) => h("div", { class: "all-item" },
+  const head = h("div"), grid = h("div");
+  const pick = (key, label, opts) => {
+    const el = h("select", { "aria-label": label, onchange: () => { allView[key] = el.value; sfx.pencil(); draw(); } },
+      opts.map(([value, text]) => h("option", { value }, text)));
+    el.value = allView[key];
+    return el;
+  };
+  const draw = () => {
+    const list = BOOKS.filter((b) => (!allView.cat || b.category === allView.cat) && SHOWS[allView.show][1](b)).sort(SORTS[allView.sort][1]);
+    head.replaceChildren(sectionHead("📖", "全部書籍", "#c9894b", list.length === BOOKS.length ? `共 ${list.length} 本` : `${list.length} 本（全部 ${BOOKS.length} 本）`));
+    grid.replaceChildren(list.length ? bookGrid(list) : h("p", { class: "empty" }, "沒有符合的書，換個條件看看？"));
+  };
+  v.append(head, h("div", { class: "all-tools" },
+    pick("sort", "排序", Object.entries(SORTS).map(([k, x]) => [k, x[0]])),
+    pick("cat", "分類", [["", "全部分類"], ...CATEGORIES.map((c) => [c.name, c.name])]),
+    pick("show", "閱讀狀態", Object.entries(SHOWS).map(([k, x]) => [k, x[0]]))), grid);
+  draw();
+}
+
+function bookGrid(list) {
+  return h("div", { class: "all-grid" }, list.map((b) => h("div", { class: "all-item" },
     bookEl(b),
     h("button", { class: "all-title", onclick: () => openDetail(b.id, null) }, b.title),
-    h("div", { class: "all-author" }, b.author ? "作者：" + b.author : "")))));
+    h("div", { class: "all-author" }, b.author ? "作者：" + b.author : ""))));
+}
+
+// 標籤頁：同一個標籤的書，以及常一起出現的其他標籤
+const tagLink = (t, n) => h("a", { class: "tag warm", href: "#/t/" + encodeURIComponent(t), title: `看所有「${t}」的書`,
+  onclick: () => { sfx.pencil(); if (detailOpen) closeDetail(true); } }, n ? `${t} ${n}` : t);
+function renderTag(tag) {
+  renderChips(null);
+  const v = $("#view"); v.innerHTML = "";
+  const list = BOOKS.filter((b) => (b.tags || []).includes(tag)), near = new Map();
+  list.forEach((b) => b.tags.forEach((t) => t !== tag && near.set(t, (near.get(t) || 0) + 1)));
+  v.append(sectionHead("🏷️", tag, "#c9894b", `這個標籤有 ${list.length} 本`));
+  const top = [...near].sort((a, z) => z[1] - a[1]).slice(0, 12);
+  if (top.length) v.append(h("div", { class: "near-tags" }, h("span", {}, "相關標籤："), top.map(([t]) => tagLink(t, BOOKS.filter((b) => (b.tags || []).includes(t)).length))));
+  v.append(list.length ? bookGrid(list) : h("p", { class: "empty" }, "這個標籤還沒有書。"));
 }
 
 function renderCategory(name) {
@@ -294,7 +356,7 @@ function openDetail(id, fromEl) {
     h("div", { class: "detail-meta" },
       h("span", { class: "tag" }, b.format === "AUDIO" ? "說書音檔" : b.format),
       b.series ? h("span", { class: "tag" }, `${b.series} 第 ${b.vol} 集`) : null,
-      ...(b.tags || []).map((t) => h("span", { class: "tag warm" }, t))),
+      ...(b.tags || []).map((t) => tagLink(t))),
     h("div", { class: "detail-actions" },
       canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
       b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
@@ -354,10 +416,11 @@ function route(keepScroll) {
   if (parts[0] === "c" && parts[1]) renderCategory(parts[1]);
   else if (parts[0] === "s" && parts[1]) renderSearch(parts[1]);
   else if (parts[0] === "me") renderMe();
-  else if (parts[0] === "all") renderAll();
+  else if (parts[0] === "all") renderAll(new URLSearchParams(query || "").get("sort"));
+  else if (parts[0] === "t" && parts[1]) renderTag(parts[1]);
   else renderHome();
   if (keepScroll === true) window.scrollTo({ top: y, behavior: "instant" });
-  else if (!query) window.scrollTo({ top: 0, behavior: "instant" });
+  else if (!/(^|&)b=/.test(query || "")) window.scrollTo({ top: 0, behavior: "instant" });
   const bid = new URLSearchParams(query || "").get("b");
   if (bid && BY_ID[bid] && !detailOpen) openDetail(bid, null);
 }

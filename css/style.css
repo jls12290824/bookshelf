@@ -125,6 +125,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .all-author { font-size: 12.5px; }
 }
 
+.all-tools { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.all-tools select { font: inherit; font-size: 15px; max-width: 100%; padding: 5px 10px; background: var(--paper-2); color: var(--ink); border: 2px solid var(--line); border-radius: var(--sketch-2); }
+.near-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--ink-2); }
+a.tag { color: var(--ink); text-decoration: none; }
+a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
+.detail-meta a.tag { padding: 3px 12px; }
+
 /* ── 書架 */
 .shelf { position: relative; margin-top: 4px; }
 .shelf-books {

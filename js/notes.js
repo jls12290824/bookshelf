@@ -1,8 +1,8 @@
 // 筆記面板：不用打開書，就能看、改、刪一本書的筆記，或點某一則直接跳到那個位置繼續讀
 // 介紹頁的「🔖 筆記」和「我的書 → 📒 筆記本」都用這個面板
-import { api } from "./data.js?v=fbc738037c";
-import { coverEl } from "./covers.js?v=fbc738037c";
-import { sfx } from "./sound.js?v=fbc738037c";
+import { api } from "./data.js?v=83f423da7a";
+import { coverEl } from "./covers.js?v=83f423da7a";
+import { sfx } from "./sound.js?v=83f423da7a";
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);

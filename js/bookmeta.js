@@ -293,12 +293,25 @@ function taglineFrom(desc) {
   return first.length >= 6 && first.length <= 40 ? first : "";
 }
 
+// 作者統一寫法：多位作者用「、」分開，姓名中間用「．」，中文名後面括號裡的英文原名拿掉
+export function tidyAuthor(s) {
+  let t = String(s || "").trim();
+  if (!/[\u3400-\u9fff]/.test(t)) return t; // 純英文名字不動
+  t = t.replace(/\s*[（(][^（）()\u3400-\u9fff]*[）)]/g, "");
+  t = t.replace(/\s*[‧・·•]\s*/g, "．").replace(/\s*[,，;；]\s*/g, "、");
+  return t.replace(/、{2,}/g, "、").replace(/^、|、$/g, "").trim();
+}
+
 export function guessFields(filename, meta, books, categories) {
   const knownAuthors = new Set(books.map((b) => b.author).filter(Boolean));
   const fromName = parseFilename(filename, knownAuthors);
-  const author = meta.author || fromName.author;
+  const author = tidyAuthor(meta.author || fromName.author);
   // 書名：書檔的資料優先；PDF 常沒填，就用檔名
-  let rawTitle = meta.title || fromName.title;
+  // 先拿掉《》，不然套書名稱會變成「《蔡康永的情商課」這樣
+  const noMark = (t) => clean(String(t || "").replace(/[《》]/g, ""));
+  fromName.title = noMark(fromName.title);
+  if (meta.series) meta = { ...meta, series: noMark(meta.series) };
+  const rawTitle = noMark(meta.title) || fromName.title;
   // 書檔的書名把集數弄丟了（例如「楚留香傳奇‧血海飄香」），而檔名有 → 用檔名猜套書
   let s = guessSeries(rawTitle, meta, books);
   if (!s.series) { s = guessSeries(fromName.title, meta, books); }

@@ -1,8 +1,8 @@
 // 後台：書目清單與編輯、上架新書、管理背景音樂
-import { api } from "./data.js?v=fbc738037c";
-import { CATEGORIES } from "./config.js?v=fbc738037c";
-import { coverEl } from "./covers.js?v=fbc738037c";
-import { readBook, guessFields } from "./bookmeta.js?v=fbc738037c";
+import { api } from "./data.js?v=83f423da7a";
+import { CATEGORIES } from "./config.js?v=83f423da7a";
+import { coverEl } from "./covers.js?v=83f423da7a";
+import { readBook, guessFields, tidyAuthor } from "./bookmeta.js?v=83f423da7a";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false, busy = false;
@@ -160,7 +160,7 @@ async function save(e) {
   e.preventDefault();
   const f = $("#form");
   const upd = {
-    ...cur, title: f.elements.title.value.trim(), author: f.elements.author.value.trim(), category: f.elements.category.value, sub: f.elements.sub.value,
+    ...cur, title: f.elements.title.value.trim(), author: tidyAuthor(f.elements.author.value), category: f.elements.category.value, sub: f.elements.sub.value,
     series: f.elements.series.value.trim(), vol: f.elements.vol.value ? +f.elements.vol.value : null, tagline: f.elements.tagline.value.trim(), desc: f.elements.desc.value.trim(),
     tags: f.elements.tags.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean), descStatus: f.elements.confirmed.checked ? "已確認" : "AI初稿",
     read: f.elements.read.checked, note: f.elements.note.value.trim(),
@@ -221,7 +221,7 @@ async function newBook() {
     <div class="f-head"><div class="fc new-cover"><span>封面</span></div>
       <div class="cover-opts">
         <label>書封圖片（可以不給，會自動用第一頁）<input name="cover" type="file" accept="image/*"></label>
-        <p class="hint">建議直式、寬 600px 左右的 JPG。</p>
+        <p class="hint">建議用直式圖片，上架時會自動縮小。</p>
       </div></div>
     <label>放到哪個資料夾<select name="folder"><option value="${NEW_FOLDER}">📥 ${NEW_FOLDER}（預設）</option></select></label>
     <label>書名<input name="title" required></label>
@@ -298,13 +298,15 @@ async function newBook() {
       let cov = null;
       if (coverBlob) {
         show("上傳封面", 0);
+        // 縮成寬 600px 的 JPG，手機開書櫃比較快；轉檔失敗就用原圖
+        coverBlob = await toJpeg(coverBlob).catch(() => coverBlob);
         const ext = (coverBlob.type || "").includes("png") ? ".png" : (coverBlob.type || "").includes("webp") ? ".webp" : ".jpg";
         const tmp = new File([coverBlob], "upload-" + Date.now() + ext, { type: coverBlob.type || "image/jpeg" });
         cov = await api.uploadFile(tmp, "_網站資料/covers", tmp.name, (p) => show("上傳封面", p));
       }
       show("建立書籍資料", null);
       const book = await api.addBook({
-        title: el.title.value.trim(), author: el.author.value.trim(), category: el.category.value, sub: el.sub.value,
+        title: el.title.value.trim(), author: tidyAuthor(el.author.value), category: el.category.value, sub: el.sub.value,
         series: el.series.value.trim(), vol: el.vol.value ? +el.vol.value : null, tagline: el.tagline.value.trim(), desc: el.desc.value.trim(),
         tags: el.tags.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean), read: el.read.checked,
         descStatus: el.desc.value.trim() ? "已確認" : "AI初稿",
