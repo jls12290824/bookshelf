@@ -65,3 +65,5 @@
 .m-row .check { white-space: nowrap; }
 .m-sub { font-family: var(--font-hand); font-weight: normal; font-size: 19px; margin: 10px 0 0; border-top: 1.5px dashed rgba(63, 51, 40, .35); padding-top: 12px; }
 .btn:disabled { opacity: .55; pointer-events: none; }
+
+.dup-hint { margin: 0; padding: 8px 12px; font-size: 14px; line-height: 1.6; background: #fbe3b4; border: 1.5px solid var(--rust); border-radius: 8px; }

@@ -293,6 +293,22 @@ function taglineFrom(desc) {
   return first.length >= 6 && first.length <= 40 ? first : "";
 }
 
+// 找書櫃裡可能是同一本的書：檔名相同、書名相同，或同作者而且書名互相包含
+// （同一套書的不同集不算）
+export function findSame({ title, author, series, vol, filename }, books) {
+  const key = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const t = key(title), who = normAuthor(author), file = String(filename || "").toLowerCase();
+  return books.filter((b) => {
+    if (file && String(b.file || "").split("/").pop().toLowerCase() === file) return true;
+    const bt = key(b.title);
+    if (!t || !bt) return false;
+    if (t === bt) return true;
+    if (series && b.series === series && String(vol || "") !== String(b.vol || "")) return false;
+    const bw = normAuthor(b.author), sameWho = who && bw && (who.includes(bw) || bw.includes(who));
+    return !!sameWho && Math.min(t.length, bt.length) >= 3 && (t.includes(bt) || bt.includes(t));
+  });
+}
+
 // 作者統一寫法：多位作者用「、」分開，姓名中間用「．」，中文名後面括號裡的英文原名拿掉
 export function tidyAuthor(s) {
   let t = String(s || "").trim();

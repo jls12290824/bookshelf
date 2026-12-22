@@ -1,8 +1,8 @@
 // 後台：書目清單與編輯、上架新書、管理背景音樂
-import { api } from "./data.js?v=83f423da7a";
-import { CATEGORIES } from "./config.js?v=83f423da7a";
-import { coverEl } from "./covers.js?v=83f423da7a";
-import { readBook, guessFields, tidyAuthor } from "./bookmeta.js?v=83f423da7a";
+import { api } from "./data.js?v=5425d4c831";
+import { CATEGORIES } from "./config.js?v=5425d4c831";
+import { coverEl } from "./covers.js?v=5425d4c831";
+import { readBook, guessFields, tidyAuthor, findSame } from "./bookmeta.js?v=5425d4c831";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false, busy = false;
@@ -226,6 +226,7 @@ async function newBook() {
     <label>放到哪個資料夾<select name="folder"><option value="${NEW_FOLDER}">📥 ${NEW_FOLDER}（預設）</option></select></label>
     <label>書名<input name="title" required></label>
     <label>作者<input name="author"></label>
+    <p class="dup-hint" role="status" hidden></p>
     <div class="f-row">
       <label>分類<select name="category">${CATEGORIES.map((c) => `<option>${c.name}</option>`).join("")}</select></label>
       <label>子分類<select name="sub">${subOptions(CATEGORIES[0].name, "")}</select></label>
@@ -247,7 +248,18 @@ async function newBook() {
     const box = f.querySelector(".new-cover");
     box.innerHTML = blob ? `<img src="${URL.createObjectURL(blob)}" alt="">` : "<span>封面</span>";
   };
-  f.oninput = () => (dirty = true);
+  // 書櫃裡可能已經有這本：列出來提醒，按「上架」時再確認一次
+  const same = () => {
+    const el = f.elements, file = el.file.files[0];
+    return findSame({ title: el.title.value, author: el.author.value, series: el.series.value.trim(), vol: el.vol.value, filename: file && file.name }, BOOKS);
+  };
+  const nameSame = (list) => list.slice(0, 5).map((b) => `《${b.title}》（${b.id}${b.author ? "，" + b.author : ""}）`).join("、") + (list.length > 5 ? ` 等 ${list.length} 本` : "");
+  const checkSame = () => {
+    const list = same(), box = f.querySelector(".dup-hint");
+    box.hidden = !list.length;
+    box.textContent = list.length ? "⚠️ 書櫃裡可能已經有這本：" + nameSame(list) : "";
+  };
+  f.oninput = () => { dirty = true; checkSame(); };
   // 使用者自己動過的欄位，自動帶入就不再覆蓋
   const touched = new Set();
   f.addEventListener("input", (e) => e.isTrusted && e.target.name && touched.add(e.target.name));
@@ -280,6 +292,7 @@ async function newBook() {
     put("tags", "標籤", g.tags.join(", "));
     hint.textContent = filled.length ? `📖 已自動帶入：${filled.join("、")}。請檢查一下再上架。` : "📖 書檔裡沒有可用的資料，請手動填寫。";
     if (!g.desc) hint.textContent += " 簡介留空的話，會標成「AI 初稿」待補。";
+    checkSame();
   };
   f.elements.cover.onchange = () => {
     const c = f.elements.cover.files[0]; coverFromUser = !!c;
@@ -290,6 +303,8 @@ async function newBook() {
     const file = f.elements.file.files[0];
     if (!file) return toast("請先選書檔");
     if (!/\.(pdf|epub)$/i.test(file.name)) return toast("只能上架 PDF 或 EPUB");
+    const dup = same();
+    if (dup.length && !confirm("書櫃裡可能已經有這本：\n" + nameSame(dup) + "\n\n還是要上架嗎？")) return;
     const el = f.elements, show = bar(f), btn = f.querySelector(".f-actions .btn");
     busy = true; btn.disabled = true;
     try {
