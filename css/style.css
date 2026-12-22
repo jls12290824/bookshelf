@@ -518,3 +518,9 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
   .nb-head { padding-right: 56px; }
   .nb-grid { grid-template-columns: 1fr; }
 }
+
+/* 本書金句 */
+.quotes { margin: 18px 0; padding: 14px 18px 6px; background: rgba(255, 236, 179, .38); border-radius: 10px; }
+.quotes-title { margin: 0 0 8px; font-family: var(--font-hand); font-weight: normal; font-size: 19px; }
+.quotes blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 3px solid #d9a441; font-size: 16px; line-height: 1.75; }
+.quotes cite { display: block; font-style: normal; font-size: 13px; color: #7a6856; }

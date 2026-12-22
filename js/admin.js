@@ -1,8 +1,8 @@
 // 後台：書目清單與編輯、上架新書、管理背景音樂
-import { api } from "./data.js?v=5425d4c831";
-import { CATEGORIES } from "./config.js?v=5425d4c831";
-import { coverEl } from "./covers.js?v=5425d4c831";
-import { readBook, guessFields, tidyAuthor, findSame } from "./bookmeta.js?v=5425d4c831";
+import { api } from "./data.js?v=d954f07bcd";
+import { CATEGORIES } from "./config.js?v=d954f07bcd";
+import { coverEl } from "./covers.js?v=d954f07bcd";
+import { readBook, guessFields, tidyAuthor, findSame } from "./bookmeta.js?v=d954f07bcd";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false, busy = false;
@@ -125,6 +125,7 @@ function edit(id) {
     </div>
     <label>一句話推薦<input name="tagline" value="${esc(cur.tagline)}" maxlength="40"></label>
     <label>簡介<textarea name="desc" rows="8">${esc(cur.desc)}</textarea><span class="count"></span></label>
+    <label>本書金句（一行一句，後面可以加「｜章節」）<textarea name="quotes" rows="6" placeholder="句子｜第1章">${esc((cur.quotes || []).join("\n"))}</textarea></label>
     <label>標籤（用逗號分隔）<input name="tags" value="${esc((cur.tags || []).join("，"))}"></label>
     <label class="check"><input type="checkbox" name="confirmed" ${cur.descStatus === "已確認" ? "checked" : ""}> 簡介我看過了（已確認）</label>
     <label class="check"><input type="checkbox" name="read" ${cur.read ? "checked" : ""}> 我讀過這本</label>
@@ -163,6 +164,7 @@ async function save(e) {
     ...cur, title: f.elements.title.value.trim(), author: tidyAuthor(f.elements.author.value), category: f.elements.category.value, sub: f.elements.sub.value,
     series: f.elements.series.value.trim(), vol: f.elements.vol.value ? +f.elements.vol.value : null, tagline: f.elements.tagline.value.trim(), desc: f.elements.desc.value.trim(),
     tags: f.elements.tags.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean), descStatus: f.elements.confirmed.checked ? "已確認" : "AI初稿",
+    quotes: f.elements.quotes.value.split("\n").map((s) => s.trim()).filter(Boolean),
     read: f.elements.read.checked, note: f.elements.note.value.trim(),
   };
   try {

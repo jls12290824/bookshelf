@@ -1,9 +1,9 @@
-import { api } from "./data.js?v=5425d4c831";
-import { CATEGORIES, catOf } from "./config.js?v=5425d4c831";
-import { coverEl } from "./covers.js?v=5425d4c831";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=5425d4c831";
-import { openReader } from "./reader.js?v=5425d4c831";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=5425d4c831";
+import { api } from "./data.js?v=d954f07bcd";
+import { CATEGORIES, catOf } from "./config.js?v=d954f07bcd";
+import { coverEl } from "./covers.js?v=d954f07bcd";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=d954f07bcd";
+import { openReader } from "./reader.js?v=d954f07bcd";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=d954f07bcd";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -353,6 +353,12 @@ function openDetail(id, fromEl) {
     h("h3", { class: "detail-title" }, `《${b.title}》`),
     b.author ? h("div", { class: "detail-author" }, "作者：" + b.author) : null,
     h("p", { class: "detail-desc" }, b.desc),
+    (b.quotes || []).length ? h("section", { class: "quotes", "aria-label": "本書金句" },
+      h("h4", { class: "quotes-title" }, "✎ 本書金句"),
+      ...b.quotes.map((q) => { // 「句子｜章節」，章節可以沒有
+        const i = q.lastIndexOf("｜");
+        return h("blockquote", {}, i < 0 ? q : q.slice(0, i), i < 0 ? null : h("cite", {}, q.slice(i + 1)));
+      })) : null,
     h("div", { class: "detail-meta" },
       h("span", { class: "tag" }, b.format === "AUDIO" ? "說書音檔" : b.format),
       b.series ? h("span", { class: "tag" }, `${b.series} 第 ${b.vol} 集`) : null,
