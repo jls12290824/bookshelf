@@ -1,16 +1,16 @@
 // 沉浸式閱讀器：外框和工具列、EPUB（epub.js）、小羊說書（音檔＋文稿）；PDF 在 pdfview.js
-import { api } from "./data.js?v=5df2f957be";
-import { sfx, holdMusic } from "./sound.js?v=5df2f957be";
-import { exportMd, spotOf } from "./notes.js?v=5df2f957be";
-import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=5df2f957be";
-import { pdfReader } from "./pdfview.js?v=5df2f957be";
-import { markTools } from "./marks.js?v=5df2f957be";
-import { findTools } from "./find.js?v=5df2f957be";
-import { plainText, lineTop } from "./textfind.js?v=5df2f957be";
+import { api } from "./data.js?v=e52f612312";
+import { sfx, holdMusic } from "./sound.js?v=e52f612312";
+import { exportMd, spotOf } from "./notes.js?v=e52f612312";
+import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=e52f612312";
+import { pdfReader } from "./pdfview.js?v=e52f612312";
+import { markTools } from "./marks.js?v=e52f612312";
+import { findTools } from "./find.js?v=e52f612312";
+import { plainText, lineTop } from "./textfind.js?v=e52f612312";
 
 let current = null;
 
-export async function openReader(book, { mode = "book", jump = null } = {}) {
+export async function openReader(book, { mode = "book", jump = null, find = null } = {}) {
   if (current) current.close();
   const prefs = { theme: api.prefs.get("theme", "paper"), font: api.prefs.get("font", "kai"), size: api.prefs.get("fontSize", 100), lead: api.prefs.get("lead", 1), side: api.prefs.get("side", 1) };
   const title = h("div", { class: "r-title" }, h("strong", {}, book.title), h("span", { class: "r-where" }, ""));
@@ -53,6 +53,9 @@ export async function openReader(book, { mode = "book", jump = null } = {}) {
     if (pct != null) progress.firstChild.style.width = (pct * 100).toFixed(1) + "%";
   };
   ctl.setWhere = setWhere;
+  // 從關係圖譜過來翻一下那一段，不算讀到那裡；接著往下讀了好幾頁，才開始記進度
+  let peeks = find ? 8 : 0; ctl.peek = !!find;
+  ctl.save = (v) => { if (peeks > 0 && --peeks) return; api.progress.set(book.id, v); };
   ctl.onLoad = (p) => { loadMsg.textContent = "正在把書從書架上拿下來… " + Math.round(p * 100) + "%"; };
 
   // ── 這章還要讀多久：照這台裝置上最近讀的速度估，一開始先用每分鐘 400 字
@@ -80,6 +83,7 @@ export async function openReader(book, { mode = "book", jump = null } = {}) {
   root.append(pill);
   ctl.leave = () => {
     ctl.marks.flash(null); // 上一次找到的字不用再標了
+    if (ctl.fresh) { ctl.fresh = false; return; } // 還沒讀過的書直接翻到某一段：沒有「剛才的位置」
     const w = home || ctl.where(); if (!w || !(w.cfi || w.page)) return;
     home = w; walked = 0; calm = performance.now() + 1500; backBtn.textContent = `↩ 回到剛才的位置（${w.label}）`; pill.hidden = false;
   };
@@ -123,6 +127,10 @@ export async function openReader(book, { mode = "book", jump = null } = {}) {
       else if (/\.epub$/i.test(book.file)) await epubReader(ctl);
       findTools(ctl, showSide); addNotesTools(ctl); bar.append(aaBtn);
       if (jump) { if (read) ctl.leave(); ctl.goto(jump); } // 從筆記面板點進來：跳到那則筆記的位置
+      else if (find) { // 從關係圖譜點進來：翻到提到另一本書的那一段；掃描的書沒有字可以找，直接翻到那一頁
+        ctl.fresh = !read;
+        if (typeof find.at === "number") { ctl.leave(); ctl.goto({ page: find.at }); ctl.hint(find.say); } else ctl.findFirst(find.at, find.say);
+      }
     }
   } catch (e) {
     console.error(e);
@@ -275,7 +283,7 @@ async function epubReader(ctl) {
   prevBtn.onclick = prev; nextBtn.onclick = next;
 
   // 第一次在手機上看 EPUB：提示怎麼翻頁
-  if (touchUI && !api.prefs.get("epubHint2", false)) {
+  if (touchUI && !ctl.peek && !api.prefs.get("epubHint2", false)) {
     api.prefs.set("epubHint2", true); ctl.hint("點左右兩側翻頁　·　點中間收起工具列");
   }
 
@@ -324,7 +332,7 @@ async function epubReader(ctl) {
     here = loc; pct = howFar(loc.start.index);
     const ch = chapter();
     ctl.setWhere(`${ch}　${Math.round(pct * 100)}%`, pct);
-    api.progress.set(ctl.book.id, { cfi: loc.start.cfi, pct: Math.max(pct, 0.006) });
+    ctl.save({ cfi: loc.start.cfi, pct: Math.max(pct, 0.006) });
     left().catch(console.warn);
   });
   book.loaded.navigation.then((nav) => {

@@ -5,8 +5,8 @@
 //   ready()         可以不給；不能搜尋時回傳原因
 //   text(第幾塊)    → { text, label(第幾個字) }，label 是要顯示的章名或頁碼
 //   go(第幾塊, { q, pre, f, flash })   跳到那句話；pre：前面幾個字，f：在這一塊的幾分之幾
-import { h, debounce, barBtn, loadScript } from "./reader-kit.js?v=5df2f957be";
-import { flat } from "./textfind.js?v=5df2f957be";
+import { h, debounce, barBtn, loadScript } from "./reader-kit.js?v=e52f612312";
+import { flat } from "./textfind.js?v=e52f612312";
 
 const MAX = 300; // 最多列幾處
 const OPENCC = "https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/dist/umd/cn2t.js";
@@ -14,7 +14,7 @@ const CN = /[们这说时对会来为过还没样进动开关门问间]/g, TW = 
 
 export function findTools(ctl, showSide) {
   const src = ctl.corpus, texts = new Map();
-  let turn = 0, done = "", top = 0, conv = null, prep = null, closed = false;
+  let turn = 0, done = "", top = 0, conv = null, prep = null, closed = false, auto = null; // auto：找到第一處就直接翻過去，並說明是什麼
   ctl.cleanup.push(() => { closed = true; });
 
   const load = (i) => {
@@ -60,6 +60,7 @@ export function findTools(ctl, showSide) {
       for (let k = x + 1; k < Math.min(n, x + 5); k++) load(src.ids[k]); // 後面幾塊先開始準備
       const t = await load(src.ids[x]); if (stale()) return;
       for (let j = t.s.indexOf(key); j >= 0 && ++hits <= MAX; j = t.s.indexOf(key, j + key.length)) list.append(hitEl(src.ids[x], t, j, key.length));
+      if (auto && hits) { list.firstChild.click(); if (auto.say) ctl.hint(auto.say); auto = null; }
       if (performance.now() - shown > 150) { say.textContent = (hits ? `找到 ${hits} 處，` : "") + `還在找… ${Math.round(((x + 1) / n) * 100)}%`; await new Promise((r) => setTimeout(r)); shown = performance.now(); if (stale()) return; }
     }
     say.textContent = hits > MAX ? `超過 ${MAX} 處，只列出前面的。多打幾個字會更準。` : hits ? `找到 ${hits} 處` : `這本書裡找不到「${q}」` + (conv ? "。這是簡體書，用詞可能不一樣，例如「機率」會寫成「概率」" : "");
@@ -67,6 +68,8 @@ export function findTools(ctl, showSide) {
   const later = debounce(run, 500);
 
   ctl.side.addEventListener("scroll", () => { if (box.isConnected && !ctl.side.hidden) top = ctl.side.scrollTop; }, { passive: true });
+  /** 從關係圖譜過來：找這幾個字，翻到第一次出現的地方 */
+  ctl.findFirst = (q, say) => { showSide(ctl, "書內搜尋", [box]); input.value = q; auto = { say }; run(); };
   ctl.openFind = () => {
     showSide(ctl, "書內搜尋", [box]);
     if (list.childElementCount) ctl.side.scrollTop = top; else input.focus(); // 找過了就回到剛才的清單

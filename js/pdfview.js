@@ -1,11 +1,11 @@
 // PDF 閱讀，有兩種看法，隨時可以切換，會停在同一頁：
 //   原頁＝照原本的版面（可以裁掉白邊；夜讀時頁面真的變深色）
 //   文字＝把字抽出來重新排版，像 EPUB 一樣能調字級、字體、底色
-import { api } from "./data.js?v=5df2f957be";
-import { sfx } from "./sound.js?v=5df2f957be";
-import { h, debounce, need, needFonts, PDFJS, PDFJS_DATA, FONTS, THEMES, LEAD, sideOf, isTouch, isPhone, barBtn, row, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=5df2f957be";
-import { TEXT_VER, inspectPdf, readLines, composePage } from "./pdftext.js?v=5df2f957be";
-import { lineTop } from "./textfind.js?v=5df2f957be";
+import { api } from "./data.js?v=e52f612312";
+import { sfx } from "./sound.js?v=e52f612312";
+import { h, debounce, need, needFonts, PDFJS, PDFJS_DATA, FONTS, THEMES, LEAD, sideOf, isTouch, isPhone, barBtn, row, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=e52f612312";
+import { TEXT_VER, inspectPdf, readLines, composePage } from "./pdftext.js?v=e52f612312";
+import { lineTop } from "./textfind.js?v=e52f612312";
 
 const WHY = {
   scan: "這本是掃描檔，沒有文字可以重新排版",
@@ -29,7 +29,7 @@ export async function pdfReader(ctl, showSide) {
   const at = { page: clamp(saved.page || 1, 1, n), off: saved.off || 0 }; // 讀到第幾頁、畫面上緣在那一頁的幾分之幾
 
   // ── 兩種看法共用的東西
-  const store = () => { dirty = false; api.progress.set(id, { page: at.page, off: +at.off.toFixed(3), pct: n > 1 ? (at.page - 1) / (n - 1) : 1 }); };
+  const store = () => { dirty = false; ctl.save({ page: at.page, off: +at.off.toFixed(3), pct: n > 1 ? (at.page - 1) / (n - 1) : 1 }); };
   const save = debounce(() => { if (!closed && dirty) store(); }, 400);
   const pageInput = h("input", { class: "r-page", type: "number", min: 1, max: n, value: at.page, "aria-label": "跳到第幾頁", onchange: () => { ctl.leave(); jumpTo(+pageInput.value); } });
   const env = { ctl, lib, doc, n, id, at, info: null, lines: new Map(),
@@ -123,7 +123,7 @@ export async function pdfReader(ctl, showSide) {
   const asText = want === "text" && (await learn().catch(() => false));
   if (closed) return;
   show(asText ? "text" : "page");
-  if (asText && isTouch() && !api.prefs.get("textHint", false)) {
+  if (asText && isTouch() && !ctl.peek && !api.prefs.get("textHint", false)) {
     api.prefs.set("textHint", true);
     ctl.hint("這本已經重新排版，字比較好讀。\n點左右兩側翻頁，點中間收起工具列，\n點圖可以放大。\n想看原本的頁面，按上面的「Aa」切換。", 7000);
   }

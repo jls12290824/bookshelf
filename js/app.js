@@ -1,10 +1,12 @@
-import { api } from "./data.js?v=5df2f957be";
-import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=5df2f957be";
-import { CATEGORIES, catOf } from "./config.js?v=5df2f957be";
-import { coverEl } from "./covers.js?v=5df2f957be";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=5df2f957be";
-import { openReader } from "./reader.js?v=5df2f957be";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=5df2f957be";
+import { api } from "./data.js?v=e52f612312";
+import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=e52f612312";
+import { CATEGORIES, catOf } from "./config.js?v=e52f612312";
+import { coverEl } from "./covers.js?v=e52f612312";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=e52f612312";
+import { openReader } from "./reader.js?v=e52f612312";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=e52f612312";
+import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=e52f612312";
+import { bookStrip, slip } from "./graph-ui.js?v=e52f612312";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -101,7 +103,7 @@ function squiggle(color) {
 function renderChips(active) {
   const chips = $("#chips"); chips.innerHTML = "";
   const mk = (label, href, key) => h("a", { class: "chip" + (active === key ? " on" : ""), href, onclick: () => sfx.pencil() }, label);
-  chips.append(mk("📚 全部書架", "#/", "home"), mk("📖 全部書籍", "#/all", "all"), mk("🔖 我的書", "#/me", "me"));
+  chips.append(mk("📚 全部書架", "#/", "home"), mk("📖 全部書籍", "#/all", "all"), mk("🕸️ 關係圖譜", "#/g", "graph"), mk("🔖 我的書", "#/me", "me"));
   CATEGORIES.forEach((c) => chips.append(mk(`${c.icon} ${c.name}`, "#/c/" + encodeURIComponent(c.name), c.name)));
   // 手機上分類是一列可以左右滑的：把目前的分類捲到中間，左右兩邊有東西時淡出提示
   const on = chips.querySelector(".on");
@@ -254,6 +256,44 @@ function bookGrid(list) {
     h("div", { class: "all-author" }, b.author ? "作者：" + b.author : ""))));
 }
 
+// 關係圖譜和推薦要知道的：讀過、收藏、正在讀
+const shelfView = {
+  read: isRead, fav: (b) => !!myShelf().fav[b.id], busy: (b) => { const p = api.progress.get(b.id); return !!p && p.pct > .02 && p.pct < .98; },
+  setFav(b, on) { const s = myShelf(); s.fav[b.id] = on; api.shelf.set(s); window.dispatchEvent(new Event("shelf-changed")); },
+};
+// 關係圖譜：書跟書怎麼連在一起。從介紹頁過來時，直接找到那本書；程式比較大，打開這頁才載入
+async function renderGraph(focus, start, again) {
+  renderChips("graph");
+  const v = $("#view"); v.innerHTML = "";
+  v.append(sectionHead("🕸️", "關係圖譜", "#c9894b", "同標籤、同作者、書裡互相提到的書，都用線連起來"));
+  const box = h("div", { class: "gr" }); v.append(box);
+  const { openGraph } = await import("./graph.js?v=e52f612312");
+  if (!box.isConnected) return; // 還沒載入完就換頁了
+  if (focus || start) history.replaceState(history.state, "", "#/g"); // 從哪本書進來只用一次：去別頁再返回，要停在離開時的地方
+  openGraph(box, { books: BOOKS, shows: SHOWS, shelf: shelfView, focus: BY_ID[focus] ? focus : null, start, again, open: (id) => openDetail(id, null),
+    read: (e) => openReader(BY_ID[e.from], { mode: "book", find: { at: e.find, say: `這裡提到《${BY_ID[e.to].title}》` } }) });
+}
+
+/** 介紹頁最下面：跟這本有關的書和理由。讀完了就變成「接著可以讀」，沒讀過的排前面 */
+function relatedBox(b) {
+  const g = graphOf(BOOKS), me = g.nodes[g.at[b.id]], done = isRead(b), seen = (r) => g.nodes[r.i].books.every(isRead);
+  const list = related(g, me.i); if (done) list.sort((a, z) => seen(a) - seen(z));
+  if (!list.length) return null;
+  const why = (r) => { const e = r.cites || r.citedBy; return e ? h("span", {}, h("em", {}, r.cites ? "這本提到它" : "它提到這本"), "：" + e.why) : [r.author ? slip("author", "同作者") : null, ...r.tags.slice(0, 2).map((t) => slip("tag", t))]; };
+  return h("section", { class: "rel-box" }, h("div", { class: "rel-head" }, h("h4", {}, done ? "讀完這本，接著可以讀" : "跟這本有關的書"),
+    h("a", { href: "#/g?f=" + b.id, onclick: (e) => { e.preventDefault(); toGraph(b.id); } }, "在圖譜裡看 ›")),
+    bookStrip(list.slice(0, 8).map((r) => ({ book: nextVol(g.nodes[r.i], isRead), why: why(r) })), (id) => openDetail(id, null)));
+}
+const toGraph = (id) => { closeDetail(true); location.hash = "#/g?f=" + id; };
+/** 我的書：從讀過、收藏、正在讀的書推薦下一本 */
+function nextReads() {
+  const g = graphOf(BOOKS), { list, seeds } = suggest(g, shelfView);
+  if (!seeds.length || !list.length) return null;
+  const why = (o) => (o.next ? `接著讀第 ${o.next.vol} 集` : o.fav ? "收藏了，還沒讀" : `和《${g.nodes[o.from[0].i].label}》有關`);
+  return h("section", { class: "shelf-section" }, h("div", { class: "rel-head" }, h("h3", { class: "sub-title" }, "🧭 接著可以讀"), h("a", { href: "#/g?play=next" }, "看推薦的理由 ›")),
+    bookStrip(list.slice(0, 10).map((o) => ({ book: nextVol(g.nodes[o.i], isRead), why: why(o) })), (id) => openDetail(id, null)));
+}
+
 // 標籤頁：同一個標籤的書，以及常一起出現的其他標籤
 const tagLink = (t, n) => h("a", { class: "tag warm", href: "#/t/" + encodeURIComponent(t), title: `看所有「${t}」的書`,
   onclick: () => { sfx.pencil(); if (detailOpen) closeDetail(true); } }, n ? `${t} ${n}` : t);
@@ -306,7 +346,7 @@ function renderMe() {
   }
   const block = (title, list, empty) => h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, title),
     list.length ? shelf(list) : h("p", { class: "empty" }, empty));
-  v.append(block("📖 正在讀", cont, "還沒有讀到一半的書。"),
+  v.append(...[block("📖 正在讀", cont, "還沒有讀到一半的書。"), nextReads(),
     block("❤️ 我的收藏", fav, "在書的介紹頁按「收藏」，就會放到這裡。"),
     block("✓ 讀過了", read, "讀完的書會出現在這裡。"),
     notebookSection(BOOKS, { open: (book, at) => {
@@ -314,7 +354,7 @@ function renderMe() {
       openNotebook(book, { focusAt: at,
         onJump: (where) => openReader(book, { mode: "book", jump: where }),
         onClose: () => { if (JSON.stringify(api.notes.get(book.id)) !== before && !document.querySelector(".reader")) route(true); } });
-    } }));
+    } })].filter(Boolean));
 }
 
 // ── 書籍詳細頁（從書架飛出、翻開）
@@ -330,11 +370,11 @@ function openDetail(id, fromEl) {
   const readLabel = prog && prog.pct > 0.005 && prog.pct < 0.99 ? `繼續閱讀（${Math.round(prog.pct * 100)}%）` : "開始閱讀";
 
   const favBtn = h("button", { class: "btn ghost", onclick: () => {
-    const sh = myShelf(); sh.fav[b.id] = !sh.fav[b.id]; api.shelf.set(sh); sfx.pop();
-    favBtn.textContent = sh.fav[b.id] ? "❤️ 已收藏" : "🤍 收藏"; } }, s.fav[b.id] ? "❤️ 已收藏" : "🤍 收藏");
+    const on = !shelfView.fav(b); shelfView.setFav(b, on); sfx.pop();
+    favBtn.textContent = on ? "❤️ 已收藏" : "🤍 收藏"; } }, s.fav[b.id] ? "❤️ 已收藏" : "🤍 收藏");
   const readBtn = h("button", { class: "btn ghost", onclick: () => {
-    const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil();
-    readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
+    const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil(); window.dispatchEvent(new Event("shelf-changed"));
+    readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; const old = page.querySelector(".rel-box"); if (old) old.replaceWith(relatedBox(b)); } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
   const noteLabel = () => { const n = noteCount(b.id); return n ? `🔖 筆記（${n}）` : "🔖 筆記"; };
   const noteBtn = h("button", { class: "btn ghost", title: "看這本書的筆記", onclick: () => openNotebook(b, {
     onJump: (where) => { closeDetail(); openReader(b, { mode: "book", jump: where }); },
@@ -373,13 +413,14 @@ function openDetail(id, fromEl) {
     h("div", { class: "detail-actions" },
       canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
       b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
-      favBtn, readBtn, b.format === "AUDIO" ? null : noteBtn, dlBtn),
+      favBtn, readBtn, b.format === "AUDIO" ? null : noteBtn,
+      h("button", { class: "btn ghost", title: "看這本書跟哪些書有關", onclick: () => toGraph(b.id) }, "🕸️ 關係圖譜"), dlBtn),
     vols.length > 1 ? h("div", { class: "vols" },
       h("div", { class: "vols-title" }, `${b.series}・共 ${vols.length} 集`),
       h("div", { class: "vols-row" }, vols.map((x) => h("button", {
         class: "vol" + (x.id === b.id ? " on" : ""), title: x.title,
         onclick: () => openDetail(x.id, null),
-      }, coverEl(x, api.coverUrl(x)), h("span", {}, x.vol))))) : null);
+      }, coverEl(x, api.coverUrl(x)), h("span", {}, x.vol))))) : null, relatedBox(b));
 
   const book = h("div", { class: "detail-book" },
     h("div", { class: "detail-page left" }, h("div", { class: "detail-cover" }, coverBox)), page,
@@ -389,7 +430,7 @@ function openDetail(id, fromEl) {
   $("#modal-root").append(modal);
   document.body.classList.add("noscroll");
   detailOpen = { modal, fromEl };
-  history.replaceState(null, "", hashPath() + "?b=" + b.id);
+  history.replaceState(history.state, "", hashPath() + "?b=" + b.id);
 
   if (reduceMotion) return;
   modal.animate([{ backgroundColor: "rgba(60,45,30,0)" }, { backgroundColor: "rgba(60,45,30,.45)" }], { duration: 350, fill: "both" });
@@ -413,7 +454,7 @@ function closeDetail(instant) {
   if (!detailOpen) return;
   const { modal } = detailOpen; detailOpen = null;
   document.body.classList.remove("noscroll");
-  history.replaceState(null, "", hashPath());
+  history.replaceState(history.state, "", hashPath());
   if (instant || reduceMotion) { modal.remove(); return; }
   sfx.close();
   const a = modal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "forwards" });
@@ -430,6 +471,7 @@ function route(keepScroll) {
   else if (parts[0] === "s" && parts[1]) renderSearch(parts[1]);
   else if (parts[0] === "me") renderMe();
   else if (parts[0] === "all") renderAll(new URLSearchParams(query || "").get("sort"));
+  else if (parts[0] === "g") { const q = new URLSearchParams(keepScroll === true ? "" : query || ""); renderGraph(q.get("f"), q.get("play"), keepScroll === true); }
   else if (parts[0] === "t" && parts[1]) renderTag(parts[1]);
   else renderHome();
   if (keepScroll === true) window.scrollTo({ top: y, behavior: "instant" });
@@ -496,7 +538,7 @@ function setupTools() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && detailOpen) closeDetail();
-    if (e.key === "/" && document.activeElement !== search && !document.querySelector(".reader")) { e.preventDefault(); search.focus(); }
+    if (e.key === "/" && !e.target.closest("input, textarea, select") && !document.querySelector(".reader")) { e.preventDefault(); search.focus(); }
   });
   // 第一次互動時解鎖音訊並恢復環境音
   const first = () => {
@@ -525,7 +567,10 @@ async function init() {
     return;
   }
   BOOKS.forEach((b) => (BY_ID[b.id] = b));
-  window.addEventListener("hashchange", () => route());
+  window.addEventListener("hashchange", (e) => {
+    if (/#\/g\?b=/.test(e.oldURL) && hashPath() === "#/g") return; // 圖譜上的介紹頁用返回鍵關掉：後面的圖還在，不用重畫
+    route();
+  });
   window.addEventListener("reader-closed", () => route(true));
   route();
   // 登入的人：拿雲端的筆記、進度、讀過／收藏；有新的就重畫（閱讀器或介紹頁開著時不打擾）
