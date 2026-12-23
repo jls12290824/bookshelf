@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=d222cc2bac";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=d222cc2bac";
+import { CONFIG } from "./config.js?v=924cc6bacd";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=924cc6bacd";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -133,7 +133,7 @@ const gdrive = (() => {
       el.innerHTML = `<div class="gate-card"><div class="gate-logo"></div><h1>小羊的書櫃</h1>
         <p class="gate-text"></p><button class="btn primary gate-btn"></button>
         <button class="btn ghost gate-guest">以訪客身分進入</button>
-        <p class="gate-note">訪客也能看書、聽說書；用 Google 帳號登入的家人還可以下載書檔、使用後台。</p>
+        <p class="gate-note">訪客也能看書；用 Google 帳號登入的家人還可以下載書檔、使用後台。</p>
         <p class="gate-err" role="alert"></p></div>`;
       const logo = document.querySelector(".logo-sheep");
       if (logo) { const c = logo.cloneNode(true); c.className = ""; c.src = "img/logo-512.png"; el.querySelector(".gate-logo").append(c); }
@@ -372,13 +372,19 @@ const sync = (() => {
   }
   function schedule(ms = 4000) { if (!on()) return; clearTimeout(timer); timer = setTimeout(push, ms); }
 
-  // 從沒同步過的資料遇到雲端版本：合併兩邊
-  function merge(key, mine, theirs) {
-    if (key.startsWith("notes:")) {
-      const seen = new Set(), out = [];
-      for (const n of [...(theirs || []), ...(mine || [])]) if (n && !seen.has(n.at)) { seen.add(n.at); out.push(n); }
-      return out.sort((a, z) => z.at - a.at);
+  // 筆記和畫線：一則一則合併，同一則以後改的為準；刪掉的記在 notes:<書>-gone，才不會從另一台裝置又跑回來
+  const isNotes = (k) => k.startsWith("notes:"), isGone = (k) => isNotes(k) && k.endsWith("-gone");
+  function mergeNotes(key, mine, theirs) {
+    if (isGone(key)) return { ...(theirs || {}), ...(mine || {}) };
+    const gone = store.get(key + "-gone", null) || {}, by = new Map();
+    for (const n of [...(theirs || []), ...(mine || [])]) {
+      const old = n && by.get(n.at);
+      if (n && !gone[n.at] && (!old || (n.edited || 0) > (old.edited || 0))) by.set(n.at, n);
     }
+    return [...by.values()].sort((a, z) => z.at - a.at);
+  }
+  // 其他從沒同步過的資料遇到雲端版本：合併兩邊
+  function merge(key, mine, theirs) {
     if (key === "myshelf") {
       const a = mine || {}, b = theirs || {};
       return { read: { ...(a.read || {}), ...(b.read || {}) }, fav: { ...(a.fav || {}), ...(b.fav || {}) } };
@@ -386,14 +392,17 @@ const sync = (() => {
     return (mine && theirs && (mine.at || 0) > (theirs.at || 0)) ? mine : theirs; // 閱讀進度：讀得比較近的那份
   }
 
-  async function pull() {
-    if (!on()) return false;
-    lastPull = Date.now();
-    const remote = await backend.userGet();
+  function take(remote) { // 把雲端的資料併進這台裝置，回傳有沒有變
     let changed = false;
-    for (const [k, it] of Object.entries(remote || {})) {
-      if (!SYNC_RE.test(k) || !it) continue;
+    const all = Object.entries(remote || {}).filter(([k, it]) => SYNC_RE.test(k) && it);
+    for (const [k, it] of all.sort(([a], [b]) => isGone(b) - isGone(a))) { // 先看刪掉了哪些
       const mine = store.get(k, null), mt = meta[k];
+      if (isNotes(k)) {
+        const m = mergeNotes(k, mine, it.v), now = JSON.stringify(m);
+        if (now !== JSON.stringify(mine)) { store.set(k, m); changed = true; }
+        if (now !== JSON.stringify(it.v)) { meta[k] = Math.max(Date.now(), it.t + 1); dirty.add(k); } else { meta[k] = it.t; dirty.delete(k); }
+        continue;
+      }
       if (mt && mt >= it.t) continue; // 這台的比較新，等一下推上去
       if (!mt && mine != null) {
         const m = merge(k, mine, it.v);
@@ -402,23 +411,32 @@ const sync = (() => {
       } else { store.set(k, it.v); meta[k] = it.t; dirty.delete(k); }
       changed = true;
     }
+    return changed;
+  }
+  const tell = () => listeners.forEach((f) => { try { f(); } catch {} });
+
+  async function pull() {
+    if (!on()) return false;
+    lastPull = Date.now();
+    const remote = await backend.userGet(), changed = take(remote);
     // 這台有、雲端沒有、也從沒同步過的資料：推上去
     for (const k of localKeys()) if (!meta[k] && !(remote && remote[k])) { meta[k] = Date.now(); dirty.add(k); }
     saveMeta();
-    if (dirty.size) await push();
-    if (changed) listeners.forEach((f) => { try { f(); } catch {} });
+    if (dirty.size) await push(true);
+    if (changed) tell();
     return changed;
   }
 
-  async function push() {
+  async function push(fresh) { // fresh：剛剛才拿過雲端的資料
     clearTimeout(timer);
     if (!on() || !dirty.size) return;
     if (pushing) return pushing.then(() => push());
-    const keys = [...dirty], items = {};
-    for (const k of keys) items[k] = { v: store.get(k, null), t: meta[k] || Date.now() };
     pushing = (async () => {
       try {
-        await backend.userPut(items);
+        if (!fresh && [...dirty].some(isNotes) && take(await backend.userGet())) tell(); // 先跟雲端的合在一起再存，才不會蓋掉另一台裝置剛加的
+        const keys = [...dirty], items = {};
+        for (const k of keys) items[k] = { v: store.get(k, null), t: meta[k] || Date.now() };
+        if (keys.length) await backend.userPut(items);
         for (const k of keys) if (items[k].t === meta[k]) dirty.delete(k); // 推的途中又改過的，下次再推
         saveMeta();
       } catch (e) { console.warn("同步失敗，稍後再試", e); schedule(30000); }
@@ -432,7 +450,7 @@ const sync = (() => {
     if (document.visibilityState === "hidden") push();
     else if (Date.now() - lastPull > 30000) pull().catch(() => {});
   });
-  return { set, pull, push, onChange: (f) => listeners.add(f), enabled: on };
+  return { set, pull, push, onChange: (f) => { listeners.add(f); return () => listeners.delete(f); }, enabled: on };
 })();
 
 export const api = {
@@ -480,7 +498,11 @@ export const api = {
   },
   notes: {
     get: (id) => store.get("notes:" + id, []) || [],
-    set: (id, list) => sync.set("notes:" + id, list),
+    set(id, list) {
+      const left = new Set(list.map((n) => n.at)), lost = this.get(id).filter((n) => !left.has(n.at));
+      if (lost.length) sync.set(`notes:${id}-gone`, { ...store.get(`notes:${id}-gone`, null), ...Object.fromEntries(lost.map((n) => [n.at, 1])) }); // 記下刪了哪幾則
+      sync.set("notes:" + id, list);
+    },
     // 所有有筆記的書：{ id: [筆記…] }
     all() {
       const out = {};

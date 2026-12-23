@@ -23,7 +23,7 @@ const RADICAL = { "⺁": "厂", "⺇": "几", "⺌": "小", "⺎": "兀", "⺒":
   "⻇": "角", "⻉": "贝", "⻊": "足", "⻋": "车", "⻑": "長", "⻓": "长", "⻔": "门", "⻗": "雨", "⻘": "青", "⻙": "韦", "⻚": "页", "⻛": "风",
   "⻜": "飞", "⻝": "食", "⻞": "食", "⻡": "首", "⻢": "马", "⻣": "骨", "⻤": "鬼", "⻥": "鱼", "⻦": "鸟", "⻧": "卤", "⻨": "麦", "⻩": "黃",
   "⻬": "齐", "⻮": "齿", "⻯": "竜", "⻰": "龙", "⻱": "龜", "⻲": "亀", "⻳": "龟" };
-const clean = (s) => s
+export const tidy = (s) => s
   .replace(/[\uf06c\uf09f\uf0b7]/g, "•")
   .replace(/[\u0000\ufffd\ue000-\uf8ff]/g, "\x03") // 沒有記下是什麼字
   .replace(/[\u0001\u0002\u0005-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060\ufeff]/g, "")
@@ -80,7 +80,7 @@ async function rawItems(lib, doc, n) {
     const str = fix ? it.str.replace(/\u0000/g, () => fix[at++] || "\u0000") : it.str;
     const m = mul(vp.transform, it.transform), fs = Math.hypot(m[2], m[3]) || Math.hypot(m[0], m[1]);
     if (!str || fs < 2) { if (str) items.push({ sp: true }); continue; }
-    const s = clean(str);
+    const s = tidy(str);
     if (!s.trim()) { items.push({ sp: true }); continue; }
     const a = Math.atan2(m[1], m[0]), vf = !!(tc.styles[it.fontName] || {}).vertical;
     // turn：0 正的、1 順時針轉 90 度、-1 逆時針轉 90 度、9 斜的（通常是浮水印）

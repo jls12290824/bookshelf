@@ -1,8 +1,8 @@
 // 筆記面板：不用打開書，就能看、改、刪一本書的筆記，或點某一則直接跳到那個位置繼續讀
 // 介紹頁的「🔖 筆記」和「我的書 → 📒 筆記本」都用這個面板
-import { api } from "./data.js?v=d222cc2bac";
-import { coverEl } from "./covers.js?v=d222cc2bac";
-import { sfx } from "./sound.js?v=d222cc2bac";
+import { api } from "./data.js?v=924cc6bacd";
+import { coverEl } from "./covers.js?v=924cc6bacd";
+import { sfx } from "./sound.js?v=924cc6bacd";
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -18,13 +18,16 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 const fmtDate = (t) => new Date(t).toLocaleDateString("zh-TW", { year: "numeric", month: "numeric", day: "numeric" });
 const whereLabel = (n) => (n.where && n.where.label) || "書籤";
+const icon = (n) => (n.quote ? "🖍 " : "🔖 "); // 畫線、書籤
+/** 一則筆記要跳去哪裡：畫線的會帶著那句話，才能停在那一句上 */
+export const spotOf = (n) => (n.quote && n.where ? { ...n.where, q: n.quote } : n.where || null);
 
 export const noteCount = (id) => api.notes.get(id).length;
 
 // 把筆記存成 Markdown 檔（依閱讀時間由舊到新）
 export function exportMd(book, notes) {
   const md = [`# 《${book.title}》讀書筆記`, book.author ? `作者：${book.author}` : "", "",
-    ...notes.slice().reverse().map((n) => `## ${whereLabel(n)}\n\n${n.text || "（書籤）"}\n\n<sub>${new Date(n.at).toLocaleString("zh-TW")}</sub>\n`)].join("\n");
+    ...notes.slice().reverse().map((n) => `## ${whereLabel(n)}\n\n${[n.quote && n.quote.split("\n").map((l) => "> " + l).join("\n>\n"), n.text].filter(Boolean).join("\n\n") || "（書籤）"}\n\n<sub>${new Date(n.at).toLocaleString("zh-TW")}</sub>\n`)].join("\n");
   const a = h("a", { href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `${book.title}-筆記.md` });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -52,7 +55,7 @@ export function openNotebook(book, { onJump, onClose, focusAt } = {}) {
 
   const save = (list) => { api.notes.set(id, list); render(); };
   function noteEl(n) {
-    const textBox = h("div", { class: "nb-text" }, n.text ? n.text : h("span", { class: "nb-empty-text" }, "（只有書籤，沒有文字）"));
+    const textBox = h("div", { class: "nb-text" }, n.text ? n.text : n.quote ? null : h("span", { class: "nb-empty-text" }, "（只有書籤，沒有文字）"));
     const editBtn = h("button", { class: "nb-mini", onclick: () => {
       const ta = h("textarea", { class: "note-input", rows: 4 }); ta.value = n.text || "";
       const done = (keep) => {
@@ -63,14 +66,14 @@ export function openNotebook(book, { onJump, onClose, focusAt } = {}) {
         h("button", { class: "btn primary small", onclick: () => done(true) }, "儲存"),
         h("button", { class: "btn ghost small", onclick: () => done(false) }, "取消")));
       ta.focus();
-    } }, "編輯");
+    } }, n.quote && !n.text ? "寫想法" : "編輯");
     const delBtn = h("button", { class: "nb-mini danger", onclick: () => {
-      if (!confirm("刪除這則筆記？刪除後就找不回來了。")) return;
+      if (!confirm(n.quote ? "刪除這則畫線？刪除後就找不回來了。" : "刪除這則筆記？刪除後就找不回來了。")) return;
       save(api.notes.get(id).filter((y) => y.at !== n.at)); sfx.pop();
     } }, "刪除");
     const el = h("article", { class: "nb-note", "data-at": n.at },
-      h("button", { class: "nb-where", title: "打開書，跳到這個位置", onclick: () => { close(); onJump && onJump(n.where || null); } }, "🔖 " + whereLabel(n) + " ›"),
-      textBox,
+      h("button", { class: "nb-where", title: "打開書，跳到這個位置", onclick: () => { close(); onJump && onJump(spotOf(n)); } }, icon(n) + whereLabel(n) + " ›"),
+      n.quote ? h("blockquote", { class: "note-quote" }, n.quote) : null, textBox,
       h("div", { class: "nb-foot" }, h("span", {}, fmtDate(n.at)), h("span", { class: "nb-tools" }, editBtn, delBtn)));
     return el;
   }
@@ -79,7 +82,7 @@ export function openNotebook(book, { onJump, onClose, focusAt } = {}) {
     countEl.textContent = notes.length ? `${notes.length} 則` : "";
     exportBtn.hidden = !notes.length;
     listEl.replaceChildren(...(notes.length ? notes.map(noteEl)
-      : [h("div", { class: "nb-none" }, h("p", {}, "這本書還沒有筆記。"), h("p", { class: "nb-hint" }, "讀書時按上方工具列的「🔖 筆記」，就可以在讀到的地方記下想法。"))]));
+      : [h("div", { class: "nb-none" }, h("p", {}, "這本書還沒有筆記。"), h("p", { class: "nb-hint" }, "讀書時選一句話就能畫線；按上方工具列的「🔖 筆記」，可以在讀到的地方記下想法。"))]));
   }
 
   const panel = h("div", { class: "nb-panel", role: "dialog", "aria-modal": "true", "aria-label": `《${book.title}》的筆記` },
@@ -124,18 +127,18 @@ export function notebookSection(books, { open }) {
   const sec = h("section", { class: "shelf-section notebook" },
     h("h3", { class: "sub-title" }, "📒 筆記本", all.length ? h("span", { class: "nb-sum" }, `${all.length} 本書 · ${total} 則筆記`) : null));
   if (!all.length) {
-    sec.append(h("p", { class: "empty" }, "讀書時在「🔖 筆記」寫下的想法，會整理在這裡。"));
+    sec.append(h("p", { class: "empty" }, "讀書時畫的線，還有在「🔖 筆記」寫下的想法，會整理在這裡。"));
     return sec;
   }
   const results = h("div", { class: "nb-results" });
   const grid = h("div", { class: "nb-grid" }, all.map(({ book, notes }) => {
-    const latest = notes.find((n) => n.text) || notes[0];
+    const latest = notes.find((n) => n.text || n.quote) || notes[0];
     return h("button", { class: "nb-card", onclick: () => open(book) },
       h("div", { class: "nb-card-cover" }, coverEl(book, api.coverUrl(book))),
       h("div", { class: "nb-card-body" },
         h("strong", {}, book.title),
         h("span", { class: "nb-card-count" }, `🔖 ${notes.length} 則 · ${fmtDate(Math.max(...notes.map((n) => n.edited || n.at)))}`),
-        h("p", { class: "nb-card-text" }, latest.text || `書籤：${whereLabel(latest)}`)));
+        h("p", { class: "nb-card-text" }, latest.text || latest.quote || `書籤：${whereLabel(latest)}`)));
   }));
   const search = h("input", { class: "nb-search", type: "search", placeholder: "🔍 搜尋所有筆記，例如「習慣」", "aria-label": "搜尋筆記",
     oninput: () => {
@@ -144,11 +147,11 @@ export function notebookSection(books, { open }) {
       if (!q) return;
       const ql = q.toLowerCase(), hits = [];
       for (const { book, notes } of all) for (const n of notes)
-        if ((n.text || "").toLowerCase().includes(ql) || whereLabel(n).toLowerCase().includes(ql) || book.title.toLowerCase().includes(ql)) hits.push({ book, n });
+        if (`${n.quote || ""}\n${n.text || ""}`.toLowerCase().includes(ql) || whereLabel(n).toLowerCase().includes(ql) || book.title.toLowerCase().includes(ql)) hits.push({ book, n });
       results.replaceChildren(h("p", { class: "nb-hit-sum" }, hits.length ? `找到 ${hits.length} 則筆記` : "沒有找到符合的筆記"),
         ...hits.map(({ book, n }) => h("button", { class: "nb-hit", onclick: () => open(book, n.at) },
           h("span", { class: "nb-hit-book" }, `《${book.title}》 · ${whereLabel(n)}`),
-          h("span", { class: "nb-hit-text" }, ...highlight(n.text || "（書籤）", q)))));
+          h("span", { class: "nb-hit-text" }, ...highlight([n.quote, n.text].filter(Boolean).join("\n") || "（書籤）", q)))));
     } });
   results.hidden = true;
   sec.append(search, grid, results);

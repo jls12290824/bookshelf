@@ -1,6 +1,6 @@
 // 閱讀器共用的小工具：建立元素、載入元件、底色與字體設定、改字級時記住讀到哪個字
-import { api } from "./data.js?v=d222cc2bac";
-import { sfx } from "./sound.js?v=d222cc2bac";
+import { api } from "./data.js?v=924cc6bacd";
+import { sfx } from "./sound.js?v=924cc6bacd";
 
 export const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 // 字碼對照表和標準字型 cdnjs 沒有收，要從 jsdelivr 拿；拿不到的話，有些直排書的內文會是空白的
@@ -21,8 +21,20 @@ export const FONTS = {
   sans: { name: "思源黑體", css: "'Noto Sans TC', sans-serif" },
 };
 
+/** 目錄的哪一層算「一章」（估還要讀多久用）：先用第一層；第一層平均太長，表示那是「卷、部」，才往下一層。
+ *  toc：[{ d：第幾層 }]，size：全書多長，long、short：平均多長算太長、太短 */
+export function chapterLevel(toc, size, long, short) {
+  let best = toc.filter((x) => !x.d);
+  for (const d of [1, 2]) { const l = toc.filter((x) => x.d <= d); if (size / best.length > long && l.length > best.length && size / l.length > short) best = l; }
+  return best;
+}
+// 行距、邊界：[名稱, …數值]。邊界的數值：文字欄最寬幾 px、左右至少留幾 px（電腦、手機）
+export const LEAD = [["緊", 1.6], ["中", 1.85], ["鬆", 2.2]];
+export const SIDE = [["窄", 820, 12, 8], ["中", 680, 22, 16], ["寬", 540, 40, 30]];
+export const sideOf = (prefs) => { const [, wide, pad, phone] = SIDE[prefs.side]; return { wide, pad: isPhone() ? phone : pad }; };
+
 const loaded = {};
-function loadScript(src) {
+export function loadScript(src) {
   return (loaded[src] ||= new Promise((ok, fail) => {
     const s = document.createElement("script"); s.src = src; s.onload = ok;
     s.onerror = () => { delete loaded[src]; fail(new Error("無法載入閱讀元件，請確認網路連線")); }; document.head.append(s);
@@ -68,19 +80,27 @@ export function themeRow(ctl, onChange) {
     } }, "A"));
   return row("底色", btns);
 }
-// 字級、字體：EPUB 和 PDF 文字模式共用同一組設定
+const choice = (ctl, label, key, list, onChange) => { // 三選一的設定
+  const btns = list.map(([name], k) => h("button", { class: "r-btn", "aria-label": label + name, onclick: () => { ctl.prefs[key] = k; api.prefs.set(key, k); mark(); onChange(); sfx.pencil(); } }, name));
+  const mark = () => btns.forEach((b, k) => { b.classList.toggle("on", ctl.prefs[key] === k); b.setAttribute("aria-pressed", ctl.prefs[key] === k); });
+  mark(); return row(label, ...btns);
+};
+// 字級、字體、行距、邊界：EPUB 和 PDF 文字模式共用同一組設定。main 常用，more 收在「Aa」裡
 export function typeRows(ctl, onChange) {
   const label = h("span", { class: "r-zoom" }, ctl.prefs.size + "%");
   const size = (d) => {
     ctl.prefs.size = Math.max(70, Math.min(200, ctl.prefs.size + d)); api.prefs.set("fontSize", ctl.prefs.size);
     label.textContent = ctl.prefs.size + "%"; onChange();
   };
-  return [
+  return { main: [
     row("字級", h("button", { class: "r-btn", title: "字變小", "aria-label": "字變小", onclick: () => size(-10) }, "A−"), label,
       h("button", { class: "r-btn", title: "字變大", "aria-label": "字變大", onclick: () => size(10) }, "A＋")),
+  ], more: [
     row("字體", h("select", { class: "r-select", title: "字體", "aria-label": "字體", onchange: (e) => { ctl.prefs.font = e.target.value; api.prefs.set("font", e.target.value); onChange(); } },
       Object.entries(FONTS).map(([k, f]) => h("option", { value: k, selected: ctl.prefs.font === k }, f.name)))),
-  ];
+    choice(ctl, "行距", "lead", LEAD, onChange),
+    choice(ctl, "邊界", "side", SIDE, onChange),
+  ] };
 }
 
 // ───────── 記住畫面最上面的那個字

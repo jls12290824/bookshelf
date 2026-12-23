@@ -269,12 +269,12 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 
 /* ── 閱讀器 */
 .reader {
-  position: fixed; inset: 0; z-index: 80; display: grid; grid-template: auto 1fr / minmax(0, 1fr); background: var(--r-bg); color: var(--r-fg);
+  position: fixed; inset: 0; z-index: 80; display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); background: var(--r-bg); color: var(--r-fg);
   --r-bg: #efe5cf; --r-fg: #4a3b2f; --r-chrome: #f7f0e1; --r-page: #f4ecd8;
 }
 .reader.theme-white { --r-bg: #e9e9e6; --r-chrome: #fafafa; --r-fg: #222; --r-page: #fff; }
 .reader.theme-dark { --r-bg: #15120f; --r-chrome: #24201b; --r-fg: #d8cfc2; --r-page: #1f1b17; }
-/* 工具列永遠一排：螢幕夠寬，設定直接排在列上；不夠寬就收進「Aa」 */
+/* 工具列永遠一排：螢幕夠寬，常用的設定直接排在列上，少用的收進「Aa」；不夠寬就全部收進「Aa」 */
 .r-top {
   position: relative; z-index: 4; display: flex; align-items: center; gap: 10px; background: var(--r-chrome);
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
@@ -286,9 +286,10 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .r-bar, .r-set { display: flex; gap: 8px; align-items: center; }
 .r-row { display: flex; align-items: center; }
 .r-k, .r-note { display: none; }
-.r-aa { display: none; }
+.r-aa { display: none; min-width: 44px; font-family: Georgia, serif; font-size: 17px; }
+.r-aa.always { display: inline-block; }
 .lb { margin-left: .35em; }
-.reader.chrome-off { grid-template-rows: 0 1fr; }
+.reader.chrome-off { grid-template-rows: 0 1fr auto; }
 .reader.chrome-off .r-top { visibility: hidden; height: 0; padding: 0; border: 0; overflow: hidden; }
 .r-show {
   display: none; position: absolute; top: 8px; right: 10px; z-index: 6; width: 40px; height: 40px; border-radius: 50%; font-size: 18px;
@@ -317,6 +318,37 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .r-loading { margin: auto; display: grid; justify-items: center; gap: 14px; font-family: var(--font-hand); font-size: 18px; opacity: .8; padding: 20px; text-align: center; }
 .r-spinner { width: 46px; height: 46px; border: 3px dashed var(--caramel); border-radius: 50%; animation: spin 1.6s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* 最下面一行：這章還要讀多久；工具列收起來時，左邊補上讀到哪裡 */
+.r-foot {
+  display: flex; justify-content: space-between; gap: 14px; min-height: 24px; font-size: 12px; line-height: 17px;
+  padding: 1px max(14px, env(safe-area-inset-right)) max(6px, calc(env(safe-area-inset-bottom) - 8px)) max(14px, env(safe-area-inset-left)); color: color-mix(in srgb, var(--r-fg) 72%, transparent);
+}
+.r-foot span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rf-where { visibility: hidden; min-width: 0; }
+.rf-left { flex: none; }
+.reader.chrome-off .rf-where { visibility: visible; }
+/* 回到剛才的位置 */
+.r-back {
+  position: absolute; left: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; display: flex; max-width: calc(100vw - 24px);
+  color: var(--r-fg); background: var(--r-chrome); border: 1.5px solid color-mix(in srgb, var(--r-fg) 55%, transparent); border-radius: 99px; box-shadow: 0 8px 22px -8px rgba(0, 0, 0, .5); animation: backIn .3s ease;
+}
+@keyframes backIn { from { opacity: 0; transform: translate(-50%, 12px); } }
+.r-back button { border: 0; background: none; min-height: 42px; font-size: 14.5px; }
+.rb-go { padding: 0 4px 0 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-x { flex: none; padding: 0 16px 0 10px; opacity: .6; }
+.r-back button:hover { opacity: 1; text-decoration: underline; }
+/* 選到字、點到畫線時的小工具列：電腦跟著字走；手機固定在下面，留一段距離，因為 Android 選字時最底下會冒出搜尋列 */
+.r-pick {
+  position: fixed; z-index: 7; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: min(360px, calc(100vw - 16px)); padding: 5px; color: var(--r-fg); background: var(--r-chrome);
+  border: 1.5px solid color-mix(in srgb, var(--r-fg) 60%, transparent); border-radius: 14px; box-shadow: 0 10px 26px -10px rgba(0, 0, 0, .55); -webkit-user-select: none; user-select: none;
+}
+.r-pick.low { left: 50%; bottom: calc(88px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; }
+.rp-btn { border: 0; background: none; min-height: 38px; padding: 0 14px; border-radius: 10px; font-size: 15px; white-space: nowrap; }
+.r-pick.low .rp-btn { min-height: 46px; padding: 0 20px; font-size: 16px; }
+.rp-btn:hover { background: color-mix(in srgb, var(--r-fg) 12%, transparent); }
+.rp-btn.danger { opacity: .75; }
+.rp-say { padding: 9px 12px; font-size: 14.5px; }
+.rp-note { flex: 1 0 100%; box-sizing: border-box; max-height: 30vh; overflow-y: auto; margin: 0; padding: 8px 12px; white-space: pre-wrap; font-size: 15px; line-height: 1.6; border-bottom: 1.5px dashed color-mix(in srgb, var(--r-fg) 25%, transparent); }
 .r-progress { position: fixed; left: 0; right: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--r-fg) 12%, transparent); z-index: 2; }
 .r-progress span { display: block; height: 100%; width: 0; background: var(--caramel); transition: width .3s; }
 
@@ -325,6 +357,13 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .pdf-scroll, .pt-scroll, .epub-container { scrollbar-color: color-mix(in srgb, var(--r-fg) 38%, transparent) transparent; }
 .pdf-page { position: relative; overflow: hidden; background: #fff; box-shadow: 0 4px 18px -6px rgba(0, 0, 0, .35); }
 .pdf-page canvas { position: absolute; max-width: none; }
+.pdf-text { position: absolute; line-height: 1; text-align: initial; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; mix-blend-mode: multiply; }
+.theme-dark .pdf-text { mix-blend-mode: normal; }
+.pdf-text :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
+.pdf-text span.markedContent { top: 0; height: 0; }
+.pdf-text ::selection { color: transparent; background: rgba(90, 140, 210, .4); }
+.pdf-text br::selection, .pdf-end::selection { background: transparent; }
+.pdf-end { position: absolute; inset: 100% 0 0; z-index: -1; -webkit-user-select: none; user-select: none; }
 .pdf-num { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb; font-size: 28px; font-family: var(--font-hand); }
 .theme-dark .pdf-page { background: #1f1b17; }
 .theme-dark .pdf-num { color: #5d544a; }
@@ -337,7 +376,7 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .pt-page p { margin: 0 0 .55em; text-indent: 2em; text-align: justify; overflow-wrap: anywhere; }
 .pt-page p.it { padding-left: 1.5em; text-indent: -1.5em; }
 .pt-page p.in { margin-left: .4em; padding-left: 1em; text-indent: 0; border-left: 3px solid color-mix(in srgb, var(--caramel) 50%, transparent); }
-.pt-page p.sm { font-size: .86em; line-height: 1.7; opacity: .85; text-indent: 0; }
+.pt-page p.sm { font-size: .86em; opacity: .85; text-indent: 0; }
 .pt-page :is(h2, h3, h4) { margin: 1.5em 0 .6em; line-height: 1.45; font-size: 1.08em; }
 .pt-page h2 { font-size: 1.5em; margin-top: 1.8em; }
 .pt-page h3 { font-size: 1.24em; }
@@ -353,11 +392,10 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 @media (pointer: fine) { .pt-fig { cursor: zoom-in; } }
 .pt-zoom { position: absolute; inset: 0; z-index: 3; display: flex; overflow: auto; overscroll-behavior: contain; background: var(--r-page); cursor: zoom-out; outline: 0; }
 .pt-zoom canvas { flex: none; margin: auto; }
-@media (min-width: 900px) { /* 左邊空白處標出原書第幾頁 */
-  .pt-page:not(:empty)::before { content: attr(data-n); position: absolute; right: 100%; top: .55em; margin-right: 26px; font-size: 12px; line-height: 1; opacity: .32; }
-}
+/* 左邊空白處標出原書第幾頁 */
+.pt-col.nums .pt-page:not(:empty)::before { content: attr(data-n); position: absolute; right: 100%; top: .55em; margin-right: 26px; font-size: 12px; line-height: 1; opacity: .32; }
 
-.epub-stage { flex: 1; margin: 18px 0 26px; min-width: 0; background: var(--r-page); box-shadow: 0 6px 26px -10px rgba(0, 0, 0, .45); border-radius: 4px; }
+.epub-stage { flex: 1; margin: 18px 0 4px; min-width: 0; background: var(--r-page); box-shadow: 0 6px 26px -10px rgba(0, 0, 0, .45); border-radius: 4px; }
 .epub-nav { flex: none; width: 54px; border: 0; background: transparent; font-size: 36px; color: inherit; opacity: .45; transition: opacity .2s, transform .2s; }
 .epub-nav:hover { opacity: 1; transform: scale(1.15); }
 .epub-stage { overflow: hidden; transform-origin: left center; position: relative; }
@@ -392,18 +430,38 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .note { padding: 10px 2px; border-top: 1.5px dashed color-mix(in srgb, var(--r-fg) 25%, transparent); }
 .note-where { border: 0; background: none; padding: 0; font-weight: 700; text-align: left; }
 .note-text { margin: 4px 0; white-space: pre-wrap; font-size: 15px; }
+.note-quote { margin: 5px 0 4px; padding: 2px 0 2px 11px; border-left: 4px solid rgba(240, 180, 60, .8); white-space: pre-wrap; font-size: 15px; line-height: 1.7; }
+.note-edit { display: grid; gap: 8px; margin: 6px 0; }
+.note-edit > div { display: flex; gap: 8px; }
 .note-foot { display: flex; justify-content: space-between; font-size: 12px; opacity: .65; }
-.note-del { border: 0; background: none; padding: 0; text-decoration: underline; font-size: 12px; }
+.note-del { border: 0; background: none; padding: 4px 0 4px 14px; text-decoration: underline; font-size: 12.5px; }
+.find-form { display: flex; gap: 8px; }
+.find-input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 7px 10px; background: var(--r-page); color: inherit; border: 1.5px solid color-mix(in srgb, var(--r-fg) 45%, transparent); border-radius: 10px; }
+.find-say { min-height: 1.5em; margin: 10px 2px 4px; font-size: 14px; opacity: .75; }
+.find-hit { display: grid; gap: 2px; width: 100%; padding: 9px 8px; text-align: left; border: 0; border-top: 1.5px dashed color-mix(in srgb, var(--r-fg) 22%, transparent); background: none; }
+.find-hit:hover { background: color-mix(in srgb, var(--r-fg) 7%, transparent); }
+.find-hit.on { background: color-mix(in srgb, var(--caramel) 22%, transparent); }
+.fh-where { font-size: 12.5px; opacity: .65; }
+.fh-text { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+.fh-text mark { color: inherit; background: rgba(232, 110, 60, .38); border-radius: 3px; }
 .export { margin-top: 14px; }
 
-/* 螢幕不夠寬：設定收進「Aa」按鈕，按了才從工具列下面打開 */
+/* 「Aa」面板：按了才從工具列下面打開。螢幕夠寬只有少用的設定在裡面，不夠寬就全部都在裡面 */
+.r-more {
+  display: none; position: absolute; top: calc(100% + 8px); right: 14px; flex-direction: column; align-items: stretch; gap: 12px; width: 300px; padding: 14px;
+  background: var(--r-chrome); border: 2px solid color-mix(in srgb, var(--r-fg) 60%, transparent); border-radius: 14px; box-shadow: 0 14px 34px -12px rgba(0, 0, 0, .5);
+}
+.r-set.open .r-more { display: flex; animation: setIn .18s ease; }
+.r-more .r-row { justify-content: space-between; gap: 10px; }
+.r-more .r-k { display: block; flex: none; font-size: 15px; opacity: .75; }
 @media (max-width: 1240px) {
-  .r-aa { display: inline-block; min-width: 44px; font-family: Georgia, serif; font-size: 17px; }
+  .r-aa { display: inline-block; }
   .r-set {
-    display: none; position: absolute; top: calc(100% + 8px); right: 8px; flex-direction: column; align-items: stretch; gap: 12px; width: min(330px, calc(100vw - 16px)); padding: 14px;
+    display: none; position: absolute; top: calc(100% + 8px); right: 8px; flex-direction: column; align-items: stretch; gap: 12px; width: min(330px, calc(100vw - 16px)); max-height: calc(100vh - 90px); max-height: calc(100dvh - 90px); overflow-y: auto; padding: 14px;
     background: var(--r-chrome); border: 2px solid color-mix(in srgb, var(--r-fg) 60%, transparent); border-radius: 14px; box-shadow: 0 14px 34px -12px rgba(0, 0, 0, .5);
   }
   .r-set.open { display: flex; animation: setIn .18s ease; }
+  .r-more, .r-set.open .r-more { display: contents; }
   .r-set .r-row { justify-content: space-between; gap: 10px; }
   .r-set .r-k { display: block; flex: none; font-size: 15px; opacity: .75; }
   .r-set .r-btn { min-width: 40px; min-height: 40px; }
@@ -413,6 +471,9 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 }
 @keyframes setIn { from { opacity: 0; transform: translateY(-6px); } }
 
+/* PDF 的設定比較多，螢幕剛好放得下時會把書名擠到看不見：右邊的按鈕只留圖示 */
+@media (min-width: 1241px) and (max-width: 1340px) { .r-set:has(.r-page) ~ :is(.r-bar, .r-hide) .lb { display: none; } }
+@media (max-width: 480px) and (pointer: coarse) { .r-hide { display: none; } } /* 手機點書頁中間就能收起，位子留給搜尋 */
 .audio-wrap { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 720px); gap: 28px; justify-content: center; padding: 26px 18px 60px; align-items: start; }
 .a-card {
   position: sticky; top: 0; display: grid; justify-items: center; gap: 10px; padding: 26px 20px; text-align: center;
@@ -470,8 +531,9 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
   .pdf-scroll { padding: 6px; }
   .pdf-pages { gap: 8px; }
   .epub-nav { display: none; }
-  .epub-stage { margin: 6px; }
+  .epub-stage { margin: 6px 6px 2px; }
   .pt-col { padding: 20px 16px 45vh; }
+  .r-foot { min-height: 21px; }
   .audio-wrap { grid-template-columns: 1fr; padding: 14px 10px 60px; }
   .a-card { position: static; }
 }
