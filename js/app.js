@@ -1,9 +1,10 @@
-import { api } from "./data.js?v=d954f07bcd";
-import { CATEGORIES, catOf } from "./config.js?v=d954f07bcd";
-import { coverEl } from "./covers.js?v=d954f07bcd";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=d954f07bcd";
-import { openReader } from "./reader.js?v=d954f07bcd";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=d954f07bcd";
+import { api } from "./data.js?v=d222cc2bac";
+import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=d222cc2bac";
+import { CATEGORIES, catOf } from "./config.js?v=d222cc2bac";
+import { coverEl } from "./covers.js?v=d222cc2bac";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=d222cc2bac";
+import { openReader } from "./reader.js?v=d222cc2bac";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=d222cc2bac";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -297,6 +298,12 @@ function renderMe() {
     h("button", { class: "btn small", onclick: () => api.signIn() }, "用 Google 帳號登入")));
   else if (u) v.append(h("p", { class: "me-user" }, `👋 ${u.name}（${u.email}）`,
     h("button", { class: "btn small", onclick: () => api.signOut() }, "登出")));
+  const kept = bookCacheInfo();
+  if (kept.count) {
+    const line = h("p", { class: "me-user" }, `📦 最近讀的 ${kept.count} 本書存在這台裝置（${Math.max(1, Math.round(kept.bytes / 1e6))} MB），再打開不用重新下載`,
+      h("button", { class: "btn small", title: "清掉存在這台裝置的書檔；進度和筆記不受影響", onclick: async () => { await forgetBooks(); line.remove(); } }, "清掉"));
+    v.append(line);
+  }
   const block = (title, list, empty) => h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, title),
     list.length ? shelf(list) : h("p", { class: "empty" }, empty));
   v.append(block("📖 正在讀", cont, "還沒有讀到一半的書。"),

@@ -269,20 +269,25 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 
 /* ── 閱讀器 */
 .reader {
-  position: fixed; inset: 0; z-index: 80; display: grid; grid-template-rows: auto 1fr; background: var(--r-bg); color: var(--r-fg);
+  position: fixed; inset: 0; z-index: 80; display: grid; grid-template: auto 1fr / minmax(0, 1fr); background: var(--r-bg); color: var(--r-fg);
   --r-bg: #efe5cf; --r-fg: #4a3b2f; --r-chrome: #f7f0e1; --r-page: #f4ecd8;
 }
 .reader.theme-white { --r-bg: #e9e9e6; --r-chrome: #fafafa; --r-fg: #222; --r-page: #fff; }
 .reader.theme-dark { --r-bg: #15120f; --r-chrome: #24201b; --r-fg: #d8cfc2; --r-page: #1f1b17; }
+/* 工具列永遠一排：螢幕夠寬，設定直接排在列上；不夠寬就收進「Aa」 */
 .r-top {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; background: var(--r-chrome);
+  position: relative; z-index: 4; display: flex; align-items: center; gap: 10px; background: var(--r-chrome);
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
   border-bottom: 2px solid color-mix(in srgb, var(--r-fg) 70%, transparent);
 }
-.r-title { display: grid; min-width: 0; flex: 1 1 180px; line-height: 1.3; }
+.r-title { display: grid; min-width: 0; flex: 1 1 0; line-height: 1.3; }
 .r-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-hand); font-weight: normal; font-size: 19px; }
-.r-where { font-size: 12.5px; opacity: .7; }
-.r-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.r-hide { margin-left: auto; }
+.r-where { font-size: 12.5px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-bar, .r-set { display: flex; gap: 8px; align-items: center; }
+.r-row { display: flex; align-items: center; }
+.r-k, .r-note { display: none; }
+.r-aa { display: none; }
+.lb { margin-left: .35em; }
 .reader.chrome-off { grid-template-rows: 0 1fr; }
 .reader.chrome-off .r-top { visibility: hidden; height: 0; padding: 0; border: 0; overflow: hidden; }
 .r-show {
@@ -299,6 +304,8 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 }
 .r-seg .r-btn { border-color: transparent; }
 .r-btn:hover { background: color-mix(in srgb, var(--r-fg) 12%, transparent); transform: translateY(-1px); }
+.r-btn.on { background: color-mix(in srgb, var(--caramel) 34%, transparent); }
+.r-btn:disabled { opacity: .4; cursor: default; background: none; transform: none; }
 .r-btn.small { padding: 2px 8px; font-size: 13px; }
 .r-page { width: 56px; text-align: center; font: inherit; background: transparent; color: inherit; border: 1.5px dashed color-mix(in srgb, var(--r-fg) 40%, transparent); border-radius: 6px; }
 .r-of, .r-zoom { font-size: 13px; opacity: .75; min-width: 38px; text-align: center; }
@@ -313,12 +320,42 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .r-progress { position: fixed; left: 0; right: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--r-fg) 12%, transparent); z-index: 2; }
 .r-progress span { display: block; height: 100%; width: 0; background: var(--caramel); transition: width .3s; }
 
-.pdf-scroll { flex: 1; overflow: auto; padding: 12px; overscroll-behavior: contain; }
+.pdf-scroll { flex: 1; overflow: auto; padding: 12px; overscroll-behavior: contain; overflow-anchor: none; outline: 0; }
 .pdf-pages { display: grid; justify-content: center; gap: 14px; padding-bottom: 40px; }
-.pdf-page { position: relative; background: #fff; box-shadow: 0 4px 18px -6px rgba(0, 0, 0, .35); }
-.pdf-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pdf-scroll, .pt-scroll, .epub-container { scrollbar-color: color-mix(in srgb, var(--r-fg) 38%, transparent) transparent; }
+.pdf-page { position: relative; overflow: hidden; background: #fff; box-shadow: 0 4px 18px -6px rgba(0, 0, 0, .35); }
+.pdf-page canvas { position: absolute; max-width: none; }
 .pdf-num { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb; font-size: 28px; font-family: var(--font-hand); }
-.theme-dark .pdf-page { filter: brightness(.88) sepia(.12); }
+.theme-dark .pdf-page { background: #1f1b17; }
+.theme-dark .pdf-num { color: #5d544a; }
+
+/* PDF 文字模式：重新排版過的書頁 */
+.pt-stage { display: flex; }
+.pt-scroll { position: relative; flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; outline: 0; }
+.pt-col { max-width: 680px; margin: 0 auto; padding: 28px 22px 45vh; line-height: 1.85; color: var(--r-fg); }
+.pt-page { position: relative; }
+.pt-page p { margin: 0 0 .55em; text-indent: 2em; text-align: justify; overflow-wrap: anywhere; }
+.pt-page p.it { padding-left: 1.5em; text-indent: -1.5em; }
+.pt-page p.in { margin-left: .4em; padding-left: 1em; text-indent: 0; border-left: 3px solid color-mix(in srgb, var(--caramel) 50%, transparent); }
+.pt-page p.sm { font-size: .86em; line-height: 1.7; opacity: .85; text-indent: 0; }
+.pt-page :is(h2, h3, h4) { margin: 1.5em 0 .6em; line-height: 1.45; font-size: 1.08em; }
+.pt-page h2 { font-size: 1.5em; margin-top: 1.8em; }
+.pt-page h3 { font-size: 1.24em; }
+.pt-page sup { font-size: .68em; line-height: 0; opacity: .75; }
+.pt-gl { display: inline-block; width: 1em; height: 1em; vertical-align: -.12em; background: currentColor; }
+.nb { white-space: nowrap; }
+.pt-gl:not([style]) { background: none; border: 1px solid currentColor; opacity: .3; }
+.pt-fig { margin: 1.1em auto; }
+.pt-fig canvas { display: block; width: 100%; height: 100%; }
+.theme-paper :is(.pt-fig, .pt-zoom).art canvas { mix-blend-mode: multiply; }
+.theme-dark :is(.pt-fig, .pt-zoom).art canvas { filter: invert(.93) hue-rotate(180deg); mix-blend-mode: lighten; }
+.theme-dark :is(.pt-fig, .pt-zoom).photo canvas { filter: brightness(.8); }
+@media (pointer: fine) { .pt-fig { cursor: zoom-in; } }
+.pt-zoom { position: absolute; inset: 0; z-index: 3; display: flex; overflow: auto; overscroll-behavior: contain; background: var(--r-page); cursor: zoom-out; outline: 0; }
+.pt-zoom canvas { flex: none; margin: auto; }
+@media (min-width: 900px) { /* 左邊空白處標出原書第幾頁 */
+  .pt-page:not(:empty)::before { content: attr(data-n); position: absolute; right: 100%; top: .55em; margin-right: 26px; font-size: 12px; line-height: 1; opacity: .32; }
+}
 
 .epub-stage { flex: 1; margin: 18px 0 26px; min-width: 0; background: var(--r-page); box-shadow: 0 6px 26px -10px rgba(0, 0, 0, .45); border-radius: 4px; }
 .epub-nav { flex: none; width: 54px; border: 0; background: transparent; font-size: 36px; color: inherit; opacity: .45; transition: opacity .2s, transform .2s; }
@@ -331,8 +368,8 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 }
 .epub-more[hidden] { display: none; }
 @keyframes moreIn { from { opacity: 0; transform: translate(-50%, 10px); } }
-.epub-hint {
-  position: absolute; left: 50%; top: 40%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: 86%; padding: 10px 18px;
+.r-hint {
+  position: absolute; left: 50%; top: 40%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: 86%; padding: 10px 18px; white-space: pre-line;
   background: rgba(63, 51, 40, .88); color: #fbf5e8; border-radius: 12px; font-size: 15px; text-align: center; pointer-events: none;
   animation: hintFade 4.2s ease forwards;
 }
@@ -358,6 +395,23 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .note-foot { display: flex; justify-content: space-between; font-size: 12px; opacity: .65; }
 .note-del { border: 0; background: none; padding: 0; text-decoration: underline; font-size: 12px; }
 .export { margin-top: 14px; }
+
+/* 螢幕不夠寬：設定收進「Aa」按鈕，按了才從工具列下面打開 */
+@media (max-width: 1240px) {
+  .r-aa { display: inline-block; min-width: 44px; font-family: Georgia, serif; font-size: 17px; }
+  .r-set {
+    display: none; position: absolute; top: calc(100% + 8px); right: 8px; flex-direction: column; align-items: stretch; gap: 12px; width: min(330px, calc(100vw - 16px)); padding: 14px;
+    background: var(--r-chrome); border: 2px solid color-mix(in srgb, var(--r-fg) 60%, transparent); border-radius: 14px; box-shadow: 0 14px 34px -12px rgba(0, 0, 0, .5);
+  }
+  .r-set.open { display: flex; animation: setIn .18s ease; }
+  .r-set .r-row { justify-content: space-between; gap: 10px; }
+  .r-set .r-k { display: block; flex: none; font-size: 15px; opacity: .75; }
+  .r-set .r-btn { min-width: 40px; min-height: 40px; }
+  .r-set .r-swatch { width: 38px; height: 38px; margin: 2px 3px; font-size: 15px; }
+  .r-set .r-select, .r-set .r-page { min-height: 40px; font-size: 16px; }
+  .r-set .r-note:not([hidden]) { display: block; margin-top: -6px; font-size: 13.5px; line-height: 1.5; opacity: .75; }
+}
+@keyframes setIn { from { opacity: 0; transform: translateY(-6px); } }
 
 .audio-wrap { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 720px); gap: 28px; justify-content: center; padding: 26px 18px 60px; align-items: start; }
 .a-card {
@@ -407,13 +461,17 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
   .detail-cover { max-width: 150px; }
   .detail-close { top: 8px; right: 8px; }
   .modal { align-items: start; padding: 10px; }
-  .r-top { gap: 6px; padding: 6px 8px; }
-  .r-title { flex: 1 1 0; }
-  .r-title strong { font-size: 17px; }
-  .r-bar { order: 2; flex-basis: 100%; gap: 6px; }
-  .r-top .r-btn { padding: 6px 10px; }
+  /* 手機的工具列只留圖示 */
+  .r-top { gap: 6px; padding: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left)); }
+  .r-title strong { font-size: 16px; }
+  .r-bar { gap: 6px; }
+  .r-top .lb { display: none; }
+  .r-top > .r-btn, .r-bar > .r-btn { min-width: 40px; min-height: 40px; padding: 4px 8px; }
+  .pdf-scroll { padding: 6px; }
+  .pdf-pages { gap: 8px; }
   .epub-nav { display: none; }
   .epub-stage { margin: 6px; }
+  .pt-col { padding: 20px 16px 45vh; }
   .audio-wrap { grid-template-columns: 1fr; padding: 14px 10px 60px; }
   .a-card { position: static; }
 }

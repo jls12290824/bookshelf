@@ -1,46 +1,9 @@
-// 沉浸式閱讀器：PDF（pdf.js）、EPUB（epub.js）、小羊說書（音檔＋文稿）
-import { api } from "./data.js?v=d954f07bcd";
-import { sfx, holdMusic } from "./sound.js?v=d954f07bcd";
-import { exportMd } from "./notes.js?v=d954f07bcd";
-
-const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
-const LIBS = {
-  pdf: [PDFJS + "pdf.min.js"],
-  epub: ["https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js", "https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"],
-};
-const FONT_CSS = "https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&family=Noto+Sans+TC:wght@400;700&display=swap";
-const THEMES = {
-  paper: { name: "羊皮紙", bg: "#f4ecd8", fg: "#4a3b2f" },
-  white: { name: "亮白", bg: "#ffffff", fg: "#222222" },
-  dark: { name: "夜讀", bg: "#1f1b17", fg: "#d8cfc2" },
-};
-const FONTS = {
-  kai: { name: "霞鶩文楷", css: "'LXGW WenKai TC', serif" },
-  serif: { name: "思源宋體", css: "'Noto Serif TC', serif" },
-  sans: { name: "思源黑體", css: "'Noto Sans TC', sans-serif" },
-};
-
-const loaded = {};
-function loadScript(src) {
-  return (loaded[src] ||= new Promise((ok, fail) => {
-    const s = document.createElement("script"); s.src = src; s.onload = ok;
-    s.onerror = () => fail(new Error("無法載入閱讀元件，請確認網路連線")); document.head.append(s);
-  }));
-}
-async function need(kind) { for (const s of LIBS[kind]) await loadScript(s); }
-
-const h = (tag, attrs = {}, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null || v === false) continue;
-    if (k === "class") el.className = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "html") el.innerHTML = v; else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
-  return el;
-};
-const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-const fmtTime = (s) => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, "0")}`; };
+// 沉浸式閱讀器：外框和工具列、EPUB（epub.js）、小羊說書（音檔＋文稿）；PDF 在 pdfview.js
+import { api } from "./data.js?v=d222cc2bac";
+import { sfx, holdMusic } from "./sound.js?v=d222cc2bac";
+import { exportMd } from "./notes.js?v=d222cc2bac";
+import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar } from "./reader-kit.js?v=d222cc2bac";
+import { pdfReader } from "./pdfview.js?v=d222cc2bac";
 
 let current = null;
 
@@ -53,20 +16,30 @@ export async function openReader(book, { mode = "book", jump = null } = {}) {
   const bar = h("div", { class: "r-bar" });
   const side = h("aside", { class: "r-side", hidden: true });
   const progress = h("div", { class: "r-progress" }, h("span"));
+  // 字級、底色這些設定：螢幕夠寬就直接排在工具列上；不夠寬就收進「Aa」，按了才打開
+  const set = h("div", { class: "r-set", role: "group", "aria-label": "閱讀設定" });
+  const openSet = (on) => { set.classList.toggle("open", on); aaBtn.setAttribute("aria-expanded", on); };
+  const aaBtn = h("button", { class: "r-btn r-aa", title: "字級、底色等設定", "aria-label": "字級、底色等設定", "aria-expanded": "false", onclick: () => openSet(!set.classList.contains("open")) }, "Aa");
   // 工具列可以收起來：點書頁中間、按「收起」都可以；收起後右上角留一個小按鈕叫回來
-  const toggleChrome = (off = !root.classList.contains("chrome-off")) => root.classList.toggle("chrome-off", off);
-  const hideBtn = h("button", { class: "r-btn r-hide", title: "收起工具列（點書頁中間也可以）", onclick: () => toggleChrome(true) }, "︿ 收起");
+  const toggleChrome = (off = !root.classList.contains("chrome-off")) => { openSet(false); root.classList.toggle("chrome-off", off); };
+  const hideBtn = barBtn("︿", "收起", () => toggleChrome(true), { title: "收起工具列（點書頁中間也可以）" });
   const showBtn = h("button", { class: "r-show", title: "顯示工具列", "aria-label": "顯示工具列", onclick: () => toggleChrome(false) }, "☰");
   const root = h("div", { class: `reader theme-${prefs.theme}`, role: "dialog", "aria-label": "閱讀 " + book.title },
-    h("header", { class: "r-top" },
-      h("button", { class: "r-btn", title: "回到書架（Esc）", onclick: () => close() }, "← 書架"), title, bar, hideBtn),
+    h("header", { class: "r-top" }, barBtn("←", "書架", () => close(), { title: "回到書架（Esc）" }), title, set, bar, hideBtn),
     body, side, progress, showBtn);
   document.getElementById("reader-root").append(root);
   document.body.classList.add("noscroll");
   root.animate([{ opacity: 0, transform: "scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" });
   sfx.open();
 
-  const ctl = { book, root, body, bar, side, title, progress, prefs, cleanup: [], where: () => ({}), goto: () => {}, toggleChrome };
+  const ctl = { book, root, body, bar, set, side, title, progress, prefs, cleanup: [], where: () => ({}), goto: () => {}, toggleChrome, closeSet: () => openSet(false) };
+  // 設定面板開著時點書頁：只把面板關掉，不要順便翻頁
+  let shut = -1e9;
+  ctl.outside = () => { if (set.classList.contains("open")) { openSet(false); shut = performance.now(); } };
+  ctl.tapOk = () => performance.now() - shut > 500;
+  root.addEventListener("pointerdown", (e) => { if (!e.target.closest(".r-set, .r-aa")) ctl.outside(); }, true);
+  ctl.hint = (text, ms = 4200) => { const tip = h("div", { class: "r-hint", style: `animation-duration:${ms}ms` }, text); root.append(tip); setTimeout(() => tip.remove(), ms); };
+  ctl.say = (text) => { loadMsg.textContent = text; };
   const setWhere = (txt, pct) => {
     title.querySelector(".r-where").textContent = txt || "";
     if (pct != null) progress.firstChild.style.width = (pct * 100).toFixed(1) + "%";
@@ -76,7 +49,8 @@ export async function openReader(book, { mode = "book", jump = null } = {}) {
 
   const onKey = (e) => {
     if (e.target.closest && e.target.closest("textarea,input")) return;
-    if (e.key === "Escape") { if (!side.hidden) side.hidden = true; else close(); }
+    if (ctl.zoomed) { if (e.key === "Escape") ctl.zoomed(); return; } // 正在看放大的圖
+    if (e.key === "Escape") { if (set.classList.contains("open")) openSet(false); else if (!side.hidden) side.hidden = true; else close(); }
     else if (ctl.key) ctl.key(e);
   };
   document.addEventListener("keydown", onKey);
@@ -85,177 +59,25 @@ export async function openReader(book, { mode = "book", jump = null } = {}) {
     if (!current) return;
     current = null;
     document.removeEventListener("keydown", onKey);
+    ctl.release && ctl.release();
     ctl.cleanup.forEach((f) => { try { f(); } catch {} });
     sfx.close();
     const a = root.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(.98)" }], { duration: 200, fill: "forwards" });
-    a.onfinish = () => { root.remove(); document.body.classList.remove("noscroll"); window.dispatchEvent(new Event("reader-closed")); };
+    a.onfinish = () => { root.remove(); if (!current) document.body.classList.remove("noscroll"); window.dispatchEvent(new Event("reader-closed")); };
   }
   current = { close };
 
   try {
     if (mode === "audio") await audioReader(ctl);
-    else if (/\.pdf$/i.test(book.file)) await pdfReader(ctl);
+    else if (/\.pdf$/i.test(book.file)) await pdfReader(ctl, showSide);
     else if (/\.epub$/i.test(book.file)) await epubReader(ctl);
-    if (mode !== "audio") addNotesTools(ctl);
+    if (mode !== "audio") { addNotesTools(ctl); bar.append(aaBtn); }
     if (jump && mode !== "audio") ctl.goto(jump); // 從筆記面板點進來：跳到那則筆記的位置
   } catch (e) {
     console.error(e);
     body.innerHTML = "";
     body.append(h("div", { class: "r-loading" }, "😢 這本書打不開：" + e.message));
   }
-}
-
-function themeButtons(ctl, onChange) {
-  const sel = h("div", { class: "r-seg" }, Object.entries(THEMES).map(([k, t]) => h("button", {
-    class: "r-swatch" + (ctl.prefs.theme === k ? " on" : ""), title: t.name, style: `--bg:${t.bg};--fg:${t.fg}`,
-    onclick: (e) => {
-      ctl.prefs.theme = k; api.prefs.set("theme", k);
-      ctl.root.className = ctl.root.className.replace(/theme-\w+/, "theme-" + k);
-      sel.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.currentTarget));
-      onChange && onChange(k); sfx.pencil();
-    } }, "A")));
-  return sel;
-}
-
-// ───────── PDF
-async function pdfReader(ctl) {
-  await need("pdf");
-  const lib = window.pdfjsLib;
-  lib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
-  const src = await api.pdfSource(lib, ctl.book.file, ctl.onLoad);
-  const task = lib.getDocument({ rangeChunkSize: 1 << 20, disableAutoFetch: true,
-    cMapUrl: PDFJS + "cmaps/", cMapPacked: true, standardFontDataUrl: PDFJS + "standard_fonts/", ...src });
-  ctl.cleanup.push(() => task.destroy());
-  const doc = await task.promise;
-  const n = doc.numPages;
-  const first = await doc.getPage(1);
-  const base = first.getViewport({ scale: 1 });
-  const saved = api.progress.get(ctl.book.id);
-  let zoom = api.prefs.get("pdfZoom:" + ctl.book.id, "fit");
-  let curPage = saved && saved.page ? Math.min(saved.page, n) : 1;
-
-  const scroller = h("div", { class: "pdf-scroll" });
-  const pagesEl = h("div", { class: "pdf-pages" });
-  scroller.append(pagesEl);
-  ctl.body.innerHTML = ""; ctl.body.append(scroller);
-  if (matchMedia("(pointer: coarse)").matches) scroller.addEventListener("click", (e) => {
-    if (e.target.closest("a, button, input, textarea")) return;
-    if (String(getSelection() || "").trim()) return;
-    const r = scroller.getBoundingClientRect(), x = e.clientX - r.left;
-    if (x > r.width * 0.25 && x < r.width * 0.75) ctl.toggleChrome();
-  });
-
-  const pages = [];
-  for (let i = 1; i <= n; i++) {
-    const p = h("div", { class: "pdf-page", "data-n": i }, h("span", { class: "pdf-num" }, i));
-    pages.push(p); pagesEl.append(p);
-  }
-  const scaleNow = () => {
-    const avail = Math.min(scroller.clientWidth - 24, 1100);
-    const fit = avail / base.width;
-    return zoom === "fit" ? fit : zoom === "page" ? Math.min(fit, (scroller.clientHeight - 24) / base.height) : zoom;
-  };
-  let scale = 1;
-  const rendered = new Map(); // n -> {canvas, task}
-  function layout() {
-    scale = scaleNow();
-    pages.forEach((p) => { p.style.width = base.width * scale + "px"; p.style.height = base.height * scale + "px"; });
-    [...rendered.keys()].forEach(unrender);
-    zoomLabel.textContent = Math.round(scale * 100) + "%";
-    requestAnimationFrame(() => nearSet.forEach(render)); // 重新畫出目前看得到的頁面
-  }
-  const nearSet = new Set();
-  function unrender(i) { // 釋放記憶體：取消渲染、清空 canvas
-    const r = rendered.get(i); if (!r) return;
-    r.task && r.task.cancel(); r.canvas.width = r.canvas.height = 0; r.canvas.remove(); rendered.delete(i);
-  }
-  async function render(i) {
-    if (rendered.has(i)) return;
-    const canvas = h("canvas"); const entry = { canvas, task: null }; rendered.set(i, entry);
-    try {
-      const page = await doc.getPage(i);
-      if (rendered.get(i) !== entry) return;
-      const dpr = Math.min(devicePixelRatio || 1, 2);
-      const vp = page.getViewport({ scale: scale * dpr });
-      canvas.width = vp.width; canvas.height = vp.height;
-      pages[i - 1].append(canvas);
-      entry.task = page.render({ canvasContext: canvas.getContext("2d"), viewport: vp });
-      await entry.task.promise;
-      page.cleanup();
-    } catch (e) { if (e && e.name !== "RenderingCancelledException") console.warn(e); }
-  }
-  const near = new IntersectionObserver((ents) => {
-    ents.forEach((e) => {
-      const i = +e.target.dataset.n;
-      if (e.isIntersecting) { nearSet.add(i); render(i); } else { nearSet.delete(i); unrender(i); }
-    });
-  }, { root: scroller, rootMargin: "120% 0px" });
-  pages.forEach((p) => near.observe(p));
-  ctl.cleanup.push(() => { near.disconnect(); [...rendered.keys()].forEach(unrender); doc.destroy(); });
-
-  const save = debounce(() => api.progress.set(ctl.book.id, { page: curPage, pct: n > 1 ? (curPage - 1) / (n - 1) : 1 }), 400);
-  const onScroll = () => {
-    const mid = scroller.scrollTop + scroller.clientHeight * 0.35;
-    let lo = 0, hi = n - 1;
-    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (pages[m].offsetTop <= mid) lo = m; else hi = m - 1; }
-    if (lo + 1 !== curPage) { curPage = lo + 1; pageInput.value = curPage; save(); }
-    ctl.setWhere(`第 ${curPage} / ${n} 頁`, n > 1 ? (curPage - 1) / (n - 1) : 1);
-  };
-  scroller.addEventListener("scroll", onScroll, { passive: true });
-
-  const go = (i, smooth) => {
-    i = Math.max(1, Math.min(n, i));
-    scroller.scrollTo({ top: pages[i - 1].offsetTop - 8, behavior: smooth ? "smooth" : "auto" });
-    if (smooth) sfx.flip();
-  };
-  const pageInput = h("input", { class: "r-page", type: "number", min: 1, max: n, value: curPage,
-    onchange: () => go(+pageInput.value, true) });
-  const zoomLabel = h("span", { class: "r-zoom" }, "");
-  const setZoom = (z) => {
-    const keep = curPage; zoom = z; api.prefs.set("pdfZoom:" + ctl.book.id, z); layout(); go(keep);
-  };
-  ctl.bar.append(
-    h("div", { class: "r-seg" },
-      h("button", { class: "r-btn", title: "上一頁", onclick: () => go(curPage - 1, true) }, "‹"),
-      pageInput, h("span", { class: "r-of" }, "/ " + n),
-      h("button", { class: "r-btn", title: "下一頁", onclick: () => go(curPage + 1, true) }, "›")),
-    h("div", { class: "r-seg" },
-      h("button", { class: "r-btn", title: "縮小", onclick: () => setZoom(Math.max(0.3, scale / 1.15)) }, "－"),
-      zoomLabel,
-      h("button", { class: "r-btn", title: "放大", onclick: () => setZoom(Math.min(4, scale * 1.15)) }, "＋"),
-      h("button", { class: "r-btn small", title: "符合寬度", onclick: () => setZoom("fit") }, "寬"),
-      h("button", { class: "r-btn small", title: "整頁", onclick: () => setZoom("page") }, "頁")),
-    themeButtons(ctl));
-
-  // 目錄
-  const outline = await doc.getOutline().catch(() => null);
-  if (outline && outline.length) {
-    const toc = async (items, depth = 0) => {
-      const out = [];
-      for (const it of items) {
-        out.push(h("button", { class: "toc-item", style: `padding-left:${12 + depth * 14}px`, onclick: async () => {
-          let dest = it.dest; if (typeof dest === "string") dest = await doc.getDestination(dest);
-          if (dest) { go((await doc.getPageIndex(dest[0])) + 1, true); ctl.side.hidden = true; }
-        } }, it.title));
-        if (it.items && it.items.length && depth < 2) out.push(...(await toc(it.items, depth + 1)));
-      }
-      return out;
-    };
-    const items = await toc(outline);
-    ctl.tocBtn = h("button", { class: "r-btn", title: "目錄", onclick: () => showSide(ctl, "目錄", items) }, "☰ 目錄");
-    ctl.bar.prepend(ctl.tocBtn);
-  }
-
-  layout(); go(curPage); onScroll();
-  const ro = new ResizeObserver(debounce(() => { if (zoom === "fit" || zoom === "page") { const k = curPage; layout(); go(k); } }, 200));
-  ro.observe(scroller); ctl.cleanup.push(() => ro.disconnect());
-
-  ctl.key = (e) => {
-    if (["ArrowRight", "PageDown"].includes(e.key)) { e.preventDefault(); go(curPage + 1, true); }
-    if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); go(curPage - 1, true); }
-  };
-  ctl.where = () => ({ page: curPage, label: `第 ${curPage} 頁` });
-  ctl.goto = (w) => go(w.page, true);
 }
 
 // ───────── EPUB
@@ -293,11 +115,14 @@ async function epubReader(ctl) {
     rendition.themes.fontSize(ctl.prefs.size + "%");
   };
   // 手機：點畫面左 30%／右 30% 翻頁，中間不動；左右滑也可以（要明顯是橫向滑，才不會跟上下捲動搶）
-  const touchUI = matchMedia("(pointer: coarse)").matches;
+  const touchUI = isTouch();
   rendition.hooks.content.register((contents) => {
     contents.addStylesheet(FONT_CSS);
     const doc = contents.document;
     let x0 = null, y0 = null;
+    // 書頁在另一個小框裡，外面收不到這裡的動作：點書頁要關掉設定面板、使用者一捲動就不要再拉住位置
+    doc.addEventListener("pointerdown", () => ctl.outside(), { passive: true });
+    ["wheel", "touchstart", "pointerdown", "keydown"].forEach((k) => doc.addEventListener(k, () => ctl.release && ctl.release(), { passive: true }));
     doc.addEventListener("touchstart", (e) => { x0 = e.changedTouches[0].clientX; y0 = e.changedTouches[0].clientY; }, { passive: true });
     doc.addEventListener("touchend", (e) => {
       if (x0 == null) return;
@@ -305,7 +130,7 @@ async function epubReader(ctl) {
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
     });
     if (touchUI) doc.addEventListener("click", (e) => {
-      if (e.target.closest && e.target.closest("a")) return;
+      if (!ctl.tapOk() || (e.target.closest && e.target.closest("a"))) return;
       const sel = contents.window.getSelection();
       if (sel && String(sel).trim()) return; // 正在選字畫重點
       const w = contents.window.innerWidth, x = e.clientX;
@@ -323,10 +148,39 @@ async function epubReader(ctl) {
   });
   applyStyle();
   const saved = api.progress.get(ctl.book.id);
-  await rendition.display(saved && saved.cfi ? saved.cfi : undefined);
+  const box = () => stage.querySelector(".epub-container"), pageDoc = () => (rendition.getContents()[0] || {}).document;
+  const frameTop = () => { const w = pageDoc() && pageDoc().defaultView, f = w && w.frameElement; return f ? f.getBoundingClientRect().top : null; }; // 換章、關書的瞬間沒有書頁
+  // 字體是慢慢載入的，載入時整章會重排：把畫面最上面那個字拉住一下，不然會跳到別段
+  const tell = () => { if (box()) rendition.reportLocation(); }; // 畫面被拉動過：更新章名和進度
+  const holdTop = () => {
+    const c = box(); if (!c || !pageDoc()) return;
+    holdChar(ctl, box, () => firstChar(pageDoc().body, c.getBoundingClientRect().top - frameTop()), (ch) => { const y = charTop(ch), t = frameTop(); return y == null || t == null ? null : y + t; }, { after: tell });
+  };
+  // epub.js 跳過去的當下，書頁常常還沒長到該有的高度，會捲不到：自己盯著要去的那個字，一路拉到畫面最上面
+  const pin = (topOf, gap) => {
+    const c = box(), top = () => { const t = frameTop(), y = topOf(); return t == null || y == null ? null : y + t; };
+    if (c && top() != null) holdChar(ctl, box, () => true, top, { want: c.getBoundingClientRect().top + gap, after: tell, ms: 6000 });
+  };
+  const goCfi = async (cfi) => {
+    ctl.release && ctl.release();
+    await rendition.display(cfi);
+    let r = null; try { r = rendition.getRange(cfi); } catch {}
+    const node = r && r.startContainer, el = node && (node.nodeType === 3 ? node.parentElement : node);
+    if (el) pin(() => (node.isConnected ? charTop({ node, at: r.startOffset }) ?? el.getBoundingClientRect().top : null), 0);
+  };
+  // 點目錄。有些書的目錄檔放在別的資料夾，路徑跟內文對不起來：改用檔名找
+  const fileOf = (s) => { const f = (s || "").split("#")[0].split("/").pop(); try { return decodeURIComponent(f); } catch { return f; } };
+  const goToc = async (href) => {
+    ctl.release && ctl.release(); sfx.flip();
+    const [file, id] = href.split("#"), s = book.spine.get(file) || book.spine.spineItems.find((x) => fileOf(x.href) === fileOf(file));
+    await rendition.display(s ? s.href + (id ? "#" + id : "") : href);
+    let el = id && pageDoc() && pageDoc().getElementById(decodeURIComponent(id)); if (!el) return;
+    if (!el.getClientRects().length) el = el.parentElement; // 看不見的記號：以它所在的段落為準
+    pin(() => (el.isConnected ? el.getBoundingClientRect().top : null), 14); // 標題停在畫面最上面
+  };
+  await (saved && saved.cfi ? goCfi(saved.cfi).catch((e) => { console.warn(e); return rendition.display(); }) : rendition.display()); // 記下的位置找不到（換過檔案）就從頭開始
 
   // 翻頁＝往下捲一個畫面；捲到章末就翻到下一章（有翻頁動畫）
-  const box = () => stage.querySelector(".epub-container");
   const turn = (dir) => {
     stage.classList.remove("turn-next", "turn-prev"); void stage.offsetWidth;
     stage.classList.add(dir > 0 ? "turn-next" : "turn-prev"); sfx.flip();
@@ -346,46 +200,55 @@ async function epubReader(ctl) {
 
   // 第一次在手機上看 EPUB：提示怎麼翻頁
   if (touchUI && !api.prefs.get("epubHint2", false)) {
-    api.prefs.set("epubHint2", true);
-    const tip = h("div", { class: "epub-hint" }, "點左右兩側翻頁　·　點中間收起工具列");
-    stage.append(tip); setTimeout(() => tip.remove(), 4200);
+    api.prefs.set("epubHint2", true); ctl.hint("點左右兩側翻頁　·　點中間收起工具列");
   }
 
-  let toc = [], here = null, pct = saved ? saved.pct || 0 : 0;
-  const chapterOf = (href) => {
-    const clean = (s) => (s || "").split("#")[0].split("/").pop();
-    const flat = []; const walk = (it) => it.forEach((x) => { flat.push(x); x.subitems && walk(x.subitems); }); walk(toc);
-    const hit = flat.find((x) => clean(x.href) === clean(href)); return hit ? hit.label.trim() : "";
+  let here = null, pct = saved ? saved.pct || 0 : 0;
+  const inFile = new Map(); // 檔名 → 這個檔案裡有哪幾章
+  const chapter = () => {
+    if (!here) return "";
+    for (let i = here.start.index; i >= 0; i--) { // 一章拆成好幾個檔案時，後面的檔案不在目錄裡：往前找
+      const list = inFile.get(fileOf((book.spine.get(i) || {}).href)); if (!list) continue;
+      let hit = i < here.start.index ? list[list.length - 1] : list[0];
+      const c = box();
+      if (i === here.start.index && list.length > 1 && pageDoc() && c) { // 好幾章放在同一個檔案裡：看畫面上是哪一章
+        const line = c.getBoundingClientRect().top + c.clientHeight * 0.35 - frameTop();
+        for (const x of list) { const el = pageDoc().getElementById(decodeURIComponent(x.href.split("#")[1] || "")); if (el && el.getBoundingClientRect().top <= line) hit = x; }
+      }
+      return hit.label.trim();
+    }
+    return "";
+  };
+  // 讀到全書的幾成：每一章用檔案大小當比重，再加上這一章捲到哪裡。開書馬上就有，很大的書也算得出來
+  const zip = book.archive && book.archive.zip;
+  const weight = book.spine.spineItems.map((s) => {
+    const f = zip && zip.file(decodeURIComponent(s.url || "").replace(/^\//, "")); return (f && f._data && f._data.uncompressedSize) || 1000;
+  });
+  const total = weight.reduce((a, b) => a + b, 0) || 1;
+  const howFar = (i) => {
+    const c = box(), room = c ? c.scrollHeight - c.clientHeight : 0, last = i >= weight.length - 1;
+    const part = room > 8 ? Math.min(1, c.scrollTop / room) : last ? 1 : 0;
+    return (weight.slice(0, i).reduce((a, b) => a + b, 0) + (weight[i] || 0) * part) / total;
   };
   rendition.on("relocated", (loc) => {
-    here = loc;
-    if (book.locations.length()) pct = book.locations.percentageFromCfi(loc.start.cfi);
-    const ch = chapterOf(loc.start.href);
-    ctl.setWhere(`${ch}${book.locations.length() ? "　" + Math.round(pct * 100) + "%" : ""}`, pct);
+    here = loc; pct = howFar(loc.start.index);
+    const ch = chapter();
+    ctl.setWhere(`${ch}　${Math.round(pct * 100)}%`, pct);
     api.progress.set(ctl.book.id, { cfi: loc.start.cfi, pct: Math.max(pct, 0.006) });
   });
   book.loaded.navigation.then((nav) => {
-    toc = nav.toc || [];
     const items = [];
     const walk = (list, d) => list.forEach((x) => {
+      const f = fileOf(x.href); inFile.has(f) ? inFile.get(f).push(x) : inFile.set(f, [x]);
       items.push(h("button", { class: "toc-item", style: `padding-left:${12 + d * 14}px`,
-        onclick: () => { rendition.display(x.href); sfx.flip(); ctl.side.hidden = true; } }, x.label.trim()));
+        onclick: () => { ctl.side.hidden = true; goToc(x.href).catch(console.warn); } }, x.label.trim()));
       if (x.subitems && d < 2) walk(x.subitems, d + 1);
     });
-    walk(toc, 0);
-    if (items.length) ctl.bar.prepend(h("button", { class: "r-btn", title: "目錄", onclick: () => showSide(ctl, "目錄", items) }, "☰ 目錄"));
+    walk(nav.toc || [], 0);
+    if (items.length) ctl.bar.prepend(barBtn("☰", "目錄", () => showSide(ctl, "目錄", items)));
   });
-  // 計算全書位置（用來顯示百分比），大檔在背景慢慢算
-  if (buf.byteLength < 6e6) setTimeout(() => book.locations.generate(1200).then(() => here && rendition.reportLocation()).catch(() => {}), 800);
-
-  const sizeLabel = h("span", { class: "r-zoom" }, ctl.prefs.size + "%");
-  const setSize = (d) => { ctl.prefs.size = Math.max(70, Math.min(200, ctl.prefs.size + d)); api.prefs.set("fontSize", ctl.prefs.size); sizeLabel.textContent = ctl.prefs.size + "%"; applyStyle(); };
-  const fontSel = h("select", { class: "r-select", title: "字體", onchange: (e) => { ctl.prefs.font = e.target.value; api.prefs.set("font", e.target.value); applyStyle(); } },
-    Object.entries(FONTS).map(([k, f]) => h("option", { value: k, selected: ctl.prefs.font === k }, f.name)));
-  ctl.bar.append(
-    h("div", { class: "r-seg" }, h("button", { class: "r-btn", title: "字變小", onclick: () => setSize(-10) }, "A−"), sizeLabel,
-      h("button", { class: "r-btn", title: "字變大", onclick: () => setSize(10) }, "A＋"), fontSel),
-    themeButtons(ctl, applyStyle));
+  const restyle = () => { holdTop(); applyStyle(); }; // 換字級、字體
+  ctl.set.append(...typeRows(ctl, restyle), themeRow(ctl, applyStyle));
 
   // 捲動閱讀只在「寬度」改變時重排（例如手機轉向）；高度變了不用管。
   // epub.js 重排會先清掉畫面，若還沒記下位置就不會自己畫回來，所以這裡補畫
@@ -404,8 +267,8 @@ async function epubReader(ctl) {
     if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); prev(); }
     if (e.key === "Escape" && e.target.ownerDocument !== document) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   };
-  ctl.where = () => ({ cfi: here && here.start.cfi, label: chapterOf(here && here.start.href) || `約 ${Math.round(pct * 100)}%` });
-  ctl.goto = (w) => { rendition.display(w.cfi); sfx.flip(); };
+  ctl.where = () => ({ cfi: here && here.start.cfi, label: chapter() || `約 ${Math.round(pct * 100)}%` });
+  ctl.goto = (w) => { sfx.flip(); goCfi(w.cfi).catch(console.warn); };
 }
 
 // ───────── 小羊說書：音檔＋文稿
@@ -432,7 +295,7 @@ async function audioReader(ctl) {
       h("div", { class: "a-time" }, tNow, seek, tAll),
       h("div", { class: "a-rate" }, "速度 ", rateBtn)),
     h("div", { class: "a-paper" }, h("h3", {}, "說書文稿"), text)));
-  ctl.bar.append(themeButtons(ctl));
+  ctl.bar.append(themeRow(ctl));
   audio.playbackRate = rates[ri];
   rateBtn.onclick = () => { ri = (ri + 1) % rates.length; api.prefs.set("audioRate", ri); audio.playbackRate = rates[ri]; rateBtn.textContent = rates[ri] + "×"; };
   playBtn.onclick = () => (audio.paused ? audio.play() : audio.pause());
@@ -502,5 +365,5 @@ function addNotesTools(ctl) {
       notes.length ? h("button", { class: "btn ghost small export", onclick: () => exportMd(ctl.book, notes) }, "⤓ 匯出成 Markdown") : null,
     ]);
   };
-  ctl.bar.append(h("button", { class: "r-btn", title: "書籤與筆記", onclick: render }, "🔖 筆記"));
+  ctl.bar.append(barBtn("🔖", "筆記", render, { title: "書籤與筆記" }));
 }

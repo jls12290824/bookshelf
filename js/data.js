@@ -1,5 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=d954f07bcd";
+import { CONFIG } from "./config.js?v=d222cc2bac";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=d222cc2bac";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -187,9 +188,9 @@ const gdrive = (() => {
       const auth = guest ? {} : { Authorization: "Bearer " + tok.t };
       const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + q, { headers: { ...headers, ...auth }, signal });
       if (r.status === 401 && !guest) { tok.exp = 0; if (silent) throw new Error("expired"); continue; }
-      if (r.status === 403 || r.status === 404) throw new Error(guest
+      if (r.status === 403 || r.status === 404) throw Object.assign(new Error(guest
         ? "這本書還沒開放給訪客（請小羊在 Apps Script 執行 syncFileIds）"
-        : "沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你");
+        : "沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你"), { denied: true });
       if (!r.ok) throw new Error("讀取檔案失敗（" + r.status + "）");
       return r;
     }
@@ -209,6 +210,14 @@ const gdrive = (() => {
     return out;
   }
   const idOf = (path) => { const id = ids.get(path); if (!id) throw new Error("這本書的檔案還沒對應到雲端硬碟（請在 Apps Script 執行 syncFileIds）"); return id; };
+
+  // 最近讀的書存在這台裝置：有存就直接用，同時在背景看看雲端硬碟上的檔案有沒有換過、還能不能看
+  async function localCopy(id) {
+    const buf = await cachedBook(id);
+    if (buf) driveGet(id, { silent: true, query: "fields=size,modifiedTime" }).then((r) => r.json()).then((m) => checkBook(id, m))
+      .catch((e) => { if (e.denied) forgetBook(id); });
+    return buf;
+  }
 
   // 封面：看到才下載，下載過的存在瀏覽器快取
   const coverMem = new Map();
@@ -296,15 +305,15 @@ const gdrive = (() => {
     async addMusic(m) { const x = (await call("addMusic", { music: m })).music; musicList = null; return x; },
     async saveMusic(m) { const x = (await call("saveMusic", { music: m })).music; musicList = null; return x; },
     fileUrl() { return ""; },
-    // PDF：先抓前 1MB，之後 pdf.js 要哪一段就抓哪一段，大檔也能很快翻開
     // PDF：雲端硬碟每個請求都要等 3～4 秒才開始傳，但傳輸本身很快，
     // 所以一般大小的書整本一次下載最快；超大的檔案（> 80MB）才改成分段讀取
     async pdfSource(lib, path, onProgress) {
-      const id = idOf(path), BIG = 80e6, CHUNK = 4 << 20;
+      const id = idOf(path), BIG = 80e6, CHUNK = 4 << 20, mine = await localCopy(id);
+      if (mine) return { data: new Uint8Array(mine) };
       const ctrl = new AbortController();
       const r = await driveGet(id, { signal: ctrl.signal });
       const n = Number(r.headers.get("Content-Length")) || 0;
-      if (!n || n <= BIG) return { data: await readAll(r, onProgress) };
+      if (!n || n <= BIG) { const data = await readAll(r, onProgress); rememberBook(id, data); return { data }; }
       ctrl.abort();
       const first = await readAll(await driveGet(id, { headers: { Range: `bytes=0-${CHUNK - 1}` } }));
       class DriveRange extends lib.PDFDataRangeTransport {
@@ -315,7 +324,10 @@ const gdrive = (() => {
       }
       return { range: new DriveRange(n, first), rangeChunkSize: CHUNK };
     },
-    async fetchFile(path, onProgress) { return (await readAll(await driveGet(idOf(path)), onProgress)).buffer; },
+    async fetchFile(path, onProgress) {
+      const id = idOf(path), mine = await localCopy(id); if (mine) return mine;
+      const data = await readAll(await driveGet(id), onProgress); rememberBook(id, data); return data.buffer;
+    },
     async fetchText(path) { try { return await (await driveGet(idOf(path))).text(); } catch { return ""; } },
     // 音檔：<audio> 沒辦法帶登入資訊，所以整個下載下來再播放（onProgress 回報 0～1）
     async mediaSrc(path, onProgress) {
@@ -333,7 +345,7 @@ const gdrive = (() => {
     coverUrl(b) { const id = b.cover && ids.get(b.cover); return id ? () => coverBlobUrl(id) : ""; },
     signOut() {
       if (tok && tok.t && window.google && window.google.accounts) window.google.accounts.oauth2.revoke(tok.t, () => {});
-      store.set("gtoken", null); location.reload();
+      store.set("gtoken", null); forgetBooks().finally(() => location.reload()); // 登出就把存在這台裝置的書一起清掉
     },
   };
 })();
@@ -467,14 +479,14 @@ export const api = {
     },
   },
   notes: {
-    get: (id) => store.get("notes:" + id, []),
+    get: (id) => store.get("notes:" + id, []) || [],
     set: (id, list) => sync.set("notes:" + id, list),
     // 所有有筆記的書：{ id: [筆記…] }
     all() {
       const out = {};
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k.startsWith("notes:")) { const l = store.get(k, []); if (l.length) out[k.slice(6)] = l; }
+        if (k.startsWith("notes:")) { const l = store.get(k, []); if (l && l.length) out[k.slice(6)] = l; }
       }
       return out;
     },

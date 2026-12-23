@@ -2,6 +2,7 @@
 //   readBook(file)  → { cover, meta: { title, author, desc, tags } }
 //   guessFields(file.name, meta, BOOKS, CATEGORIES) → { title, author, category, sub, series, vol, tagline, desc, tags }
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+const PDFJS_DATA = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/"; // 字碼對照表（cdnjs 沒有收）：少了它，有些直排書讀不到字
 const JSZIP = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
 const EPUBJS = "https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js";
 const loaded = {};
@@ -35,7 +36,8 @@ function trimDesc(t) {
 async function readPdf(file) {
   await loadScript(PDFJS + "pdf.min.js");
   const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
-  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()),
+    cMapUrl: PDFJS_DATA + "cmaps/", cMapPacked: true, standardFontDataUrl: PDFJS_DATA + "standard_fonts/" }).promise;
   const meta = { title: "", author: "", desc: "", tags: [] };
   let cover = null;
   try {
