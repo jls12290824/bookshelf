@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=924cc6bacd";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=924cc6bacd";
+import { CONFIG } from "./config.js?v=5df2f957be";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=5df2f957be";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();

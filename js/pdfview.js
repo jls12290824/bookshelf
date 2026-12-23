@@ -1,11 +1,11 @@
 // PDF 閱讀，有兩種看法，隨時可以切換，會停在同一頁：
 //   原頁＝照原本的版面（可以裁掉白邊；夜讀時頁面真的變深色）
 //   文字＝把字抽出來重新排版，像 EPUB 一樣能調字級、字體、底色
-import { api } from "./data.js?v=924cc6bacd";
-import { sfx } from "./sound.js?v=924cc6bacd";
-import { h, debounce, need, needFonts, PDFJS, PDFJS_DATA, FONTS, THEMES, LEAD, sideOf, isTouch, isPhone, barBtn, row, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=924cc6bacd";
-import { TEXT_VER, inspectPdf, readLines, composePage } from "./pdftext.js?v=924cc6bacd";
-import { lineTop } from "./textfind.js?v=924cc6bacd";
+import { api } from "./data.js?v=5df2f957be";
+import { sfx } from "./sound.js?v=5df2f957be";
+import { h, debounce, need, needFonts, PDFJS, PDFJS_DATA, FONTS, THEMES, LEAD, sideOf, isTouch, isPhone, barBtn, row, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=5df2f957be";
+import { TEXT_VER, inspectPdf, readLines, composePage } from "./pdftext.js?v=5df2f957be";
+import { lineTop } from "./textfind.js?v=5df2f957be";
 
 const WHY = {
   scan: "這本是掃描檔，沒有文字可以重新排版",

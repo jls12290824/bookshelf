@@ -1,6 +1,6 @@
 // 閱讀器共用的小工具：建立元素、載入元件、底色與字體設定、改字級時記住讀到哪個字
-import { api } from "./data.js?v=924cc6bacd";
-import { sfx } from "./sound.js?v=924cc6bacd";
+import { api } from "./data.js?v=5df2f957be";
+import { sfx } from "./sound.js?v=5df2f957be";
 
 export const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 // 字碼對照表和標準字型 cdnjs 沒有收，要從 jsdelivr 拿；拿不到的話，有些直排書的內文會是空白的

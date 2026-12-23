@@ -1,12 +1,12 @@
 // 沉浸式閱讀器：外框和工具列、EPUB（epub.js）、小羊說書（音檔＋文稿）；PDF 在 pdfview.js
-import { api } from "./data.js?v=924cc6bacd";
-import { sfx, holdMusic } from "./sound.js?v=924cc6bacd";
-import { exportMd, spotOf } from "./notes.js?v=924cc6bacd";
-import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=924cc6bacd";
-import { pdfReader } from "./pdfview.js?v=924cc6bacd";
-import { markTools } from "./marks.js?v=924cc6bacd";
-import { findTools } from "./find.js?v=924cc6bacd";
-import { plainText, lineTop } from "./textfind.js?v=924cc6bacd";
+import { api } from "./data.js?v=5df2f957be";
+import { sfx, holdMusic } from "./sound.js?v=5df2f957be";
+import { exportMd, spotOf } from "./notes.js?v=5df2f957be";
+import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=5df2f957be";
+import { pdfReader } from "./pdfview.js?v=5df2f957be";
+import { markTools } from "./marks.js?v=5df2f957be";
+import { findTools } from "./find.js?v=5df2f957be";
+import { plainText, lineTop } from "./textfind.js?v=5df2f957be";
 
 let current = null;
 
@@ -170,7 +170,7 @@ async function epubReader(ctl) {
     rendition.themes.fontSize(ctl.prefs.size + "%");
   };
   // 手機：點畫面左 30%／右 30% 翻頁，中間不動；左右滑也可以（要明顯是橫向滑，才不會跟上下捲動搶）
-  const touchUI = isTouch();
+  const touchUI = isTouch(), TAIL = 72;
   rendition.hooks.content.register((contents) => {
     contents.addStylesheet(FONT_CSS);
     const doc = contents.document;
@@ -199,14 +199,17 @@ async function epubReader(ctl) {
       if (x < w * 0.3) prev(); else if (x > w * 0.7) next(); else ctl.toggleChrome();
     });
     contents.document.addEventListener("keydown", (e) => ctl.hot(e) || (ctl.key && ctl.key(e)));
-    // 章末放「下一章」按鈕：接在文字後面、跟著一起捲動，不會蓋到字（最後一章不放）
+    // 章末放「下一章」按鈕：接在文字後面、跟著一起捲動，不會蓋到字（最後一章不放）。
+    // 下面留 TAIL 這麼高的空白，按鈕才不會被「回到剛才的位置」蓋住（epub.js 算高度時不管 body 的 padding，所以要放一個真的方塊）
+    const end = doc.createElement("div"); end.setAttribute("style", `padding:0 0 ${TAIL}px !important`);
     if (contents.sectionIndex != null && contents.sectionIndex < book.spine.length - 1) {
       const btn = doc.createElement("button");
       btn.textContent = "下一章 ›";
       btn.setAttribute("style", "display:block;margin:48px auto 8px;padding:10px 30px;font:inherit;font-size:16px;color:inherit;background:transparent;border:2px solid currentColor;border-radius:99px;cursor:pointer;opacity:.8");
       btn.addEventListener("click", (e) => { e.stopPropagation(); nextChapter(); });
-      doc.body.append(btn);
+      end.append(btn);
     }
+    doc.body.append(end);
     ctl.marks.clear(); ctl.marks.add(contents.sectionIndex, doc.body);
   });
   applyStyle();
@@ -260,7 +263,7 @@ async function epubReader(ctl) {
   };
   const next = () => {
     const c = box();
-    if (c && c.scrollTop + c.clientHeight < c.scrollHeight - 8) { c.scrollBy({ top: c.clientHeight * 0.88, behavior: "smooth" }); sfx.flip(); }
+    if (c && c.scrollTop + c.clientHeight < c.scrollHeight - TAIL - 8) { c.scrollBy({ top: c.clientHeight * 0.88, behavior: "smooth" }); sfx.flip(); }
     else if (here && !here.atEnd) { turn(1); rendition.next().then(() => box() && (box().scrollTop = 0)); }
   };
   const nextChapter = () => { if (here && !here.atEnd) { turn(1); rendition.next().then(() => box() && (box().scrollTop = 0)); } };

@@ -1,10 +1,10 @@
-import { api } from "./data.js?v=924cc6bacd";
-import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=924cc6bacd";
-import { CATEGORIES, catOf } from "./config.js?v=924cc6bacd";
-import { coverEl } from "./covers.js?v=924cc6bacd";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=924cc6bacd";
-import { openReader } from "./reader.js?v=924cc6bacd";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=924cc6bacd";
+import { api } from "./data.js?v=5df2f957be";
+import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=5df2f957be";
+import { CATEGORIES, catOf } from "./config.js?v=5df2f957be";
+import { coverEl } from "./covers.js?v=5df2f957be";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=5df2f957be";
+import { openReader } from "./reader.js?v=5df2f957be";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=5df2f957be";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {

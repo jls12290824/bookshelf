@@ -1,5 +1,5 @@
 // 在書頁上找字：把文字整理成一長串來比對，找到之後再換回書頁上的位置（畫線和書內搜尋共用）
-import { tidy } from "./pdftext.js?v=924cc6bacd";
+import { tidy } from "./pdftext.js?v=5df2f957be";
 
 // 比對時不管空白、全形半形、大小寫；直排標點、「部首」代碼這些看起來一樣的字，先換成同一個
 const memo = new Map();
