@@ -9,13 +9,13 @@
 //   poke(view, m)             → 點了小羊
 //   under、over(view, m, ctx, 時間)  → 畫在書的下面、最上面的東西；over 回傳 true 表示還在動
 //   tick(view, m, 時間)       → 自己會動的玩法，每一格叫一次
-import { api } from "./data.js?v=ba22a7188e";
-import { CATEGORIES, catOf } from "./config.js?v=ba22a7188e";
-import { coverEl } from "./covers.js?v=ba22a7188e";
-import { sfx } from "./sound.js?v=ba22a7188e";
-import { h } from "./reader-kit.js?v=ba22a7188e";
-import { discover, findPath, nextStops, related, stepTo, suggest, writers } from "./graph-data.js?v=ba22a7188e";
-import { slip, stepEls, stepText, whyEls, share } from "./graph-ui.js?v=ba22a7188e";
+import { api } from "./data.js?v=87d38d8360";
+import { CATEGORIES, catOf } from "./config.js?v=87d38d8360";
+import { coverEl } from "./covers.js?v=87d38d8360";
+import { sfx } from "./sound.js?v=87d38d8360";
+import { h } from "./reader-kit.js?v=87d38d8360";
+import { discover, findPath, nextStops, related, stepTo, suggest, writers } from "./graph-data.js?v=87d38d8360";
+import { slip, stepEls, stepText, whyEls, share } from "./graph-ui.js?v=87d38d8360";
 
 const RUST = "#c0623f", PAPER = "#fcf8f0", INK = "#3f3328";
 const any = (list) => list[Math.floor(Math.random() * list.length)];

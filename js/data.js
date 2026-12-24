@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=ba22a7188e";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=ba22a7188e";
+import { CONFIG } from "./config.js?v=87d38d8360";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=87d38d8360";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -279,7 +279,8 @@ const gdrive = (() => {
   // 所以直接拿不到，或等了 7 秒還沒開始傳，就請後端用小羊的權限代讀，哪邊先好就用哪邊
   const WAIT = 7000, PART = 4 << 20, LANES = 10; // PART 要跟後端的 FILE_PART 一樣大
   let viaBackend = store.get("viaBackend", 0); // 被擋過一次，接下來一小時直接走後端，不用每本都先等它失敗
-  const blocked = () => store.set("viaBackend", (viaBackend = Date.now() + 3600e3));
+  const waiting = new Set(); // 正在等直接下載回應的書：只要有一個發現被擋，就一起改走後端，不用各等各的
+  const blocked = () => { store.set("viaBackend", (viaBackend = Date.now() + 3600e3)); waiting.forEach((go) => go()); };
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   // 檔案多大。下載被擋的時候也問得到；連這個都問不到（0），就是連不上雲端硬碟
   const sizeOf = (id) => fetch(DRIVE + encodeURIComponent(id) + "?fields=size&key=" + encodeURIComponent(G.apiKey))
@@ -318,22 +319,23 @@ const gdrive = (() => {
 
   /** 回傳 { data, type, size }。比 limit 還大的檔案不讀完，只說多大 */
   async function readFile(id, onProgress, limit = Infinity) {
-    const ctrl = new AbortController(), { signal } = ctrl; let top = 0, started, why;
+    const ctrl = new AbortController(), { signal } = ctrl; let top = 0, go, why;
     const tell = (p) => { if (onProgress && p > top) onProgress((top = p)); };
     let backend = () => relay(id, tell, signal);
     if (viaBackend > Date.now()) try { return await backend(); }
     catch (e) { console.warn("後端讀不到，改成直接下載", e); viaBackend = top = 0; backend = () => { throw e; }; } // 後端剛試過，等一下不用再試
+    // 後端什麼時候上場（go）：直接下載失敗、等太久還沒開始傳，或別的下載發現被擋了。已經開始傳就不用（calm），傳到一半斷掉再叫它
+    const turn = new Promise((ok) => (go = ok)), timer = setTimeout(go, WAIT), calm = () => { clearTimeout(timer); waiting.delete(go); };
+    waiting.add(go);
     const direct = (async () => {
-      const r = await driveGet(id, { signal }), size = Number(r.headers.get("Content-Length")) || 0; started();
+      const r = await driveGet(id, { signal }), size = Number(r.headers.get("Content-Length")) || 0; calm();
       return size > limit ? { size } : { size, type: r.headers.get("Content-Type"), data: await readAll(r, tell) };
     })();
-    const standby = new Promise((go) => { // 直接下載已經開始傳了，後端就不用上場；傳到一半斷掉再叫它
-      const t = setTimeout(go, WAIT); started = () => clearTimeout(t);
-      direct.catch((e) => { why = e; clearTimeout(t); go(); });
-    }).then(backend).then((r) => { if (why instanceof TypeError) blocked(); return r; });
+    direct.catch((e) => { why = e; go(); });
+    const standby = turn.then(backend).then((r) => { if (why instanceof TypeError) blocked(); return r; });
     try { return await Promise.any([direct, standby]); }
     catch { throw await explain(id, why); }
-    finally { ctrl.abort(); } // 另外那邊不用再讀了
+    finally { calm(); ctrl.abort(); } // 另外那邊不用再讀了
   }
   // 兩條路都走不通：說清楚是被 Google 擋了，還是網路不通
   async function explain(id, e) {
