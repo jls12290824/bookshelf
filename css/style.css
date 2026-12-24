@@ -69,49 +69,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ambient-menu button { text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 8px; }
 .ambient-menu button:hover, .ambient-menu button.on { background: #f3dfc4; }
 
-/* ── 分類標籤 */
-/* 全部分類都顯示出來：放不下就換行，不會被切到 */
-.chips {
-  display: flex; flex-wrap: wrap; gap: 8px; padding: 14px clamp(14px, 4vw, 40px) 6px; max-width: 1400px; margin: 0 auto;
-}
-.chip {
-  flex: none; text-decoration: none; padding: 4px 14px; border: 1.8px solid var(--line); border-radius: var(--sketch);
-  background: var(--paper-2); font-size: 15px; transition: transform .15s, background .15s; white-space: nowrap;
-}
-.chip:hover { transform: translateY(-2px) rotate(-1deg); }
-.chip.on { background: var(--ink); color: var(--paper-2); }
-
 .view { padding: 8px clamp(14px, 4vw, 40px) 40px; max-width: 1400px; margin: 0 auto; min-height: 60vh; }
 
-/* ── 首頁開場 */
-.hero { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between; margin: 18px 0 8px; }
-.hero-hello { font-family: var(--font-hand); font-size: clamp(26px, 4vw, 40px); margin: 0; line-height: 1.3; }
-.hero-count { margin: 4px 0 0; color: var(--ink-2); }
-.pick-card {
-  display: flex; gap: 16px; align-items: center; text-align: left; max-width: 520px; padding: 14px 18px 14px 14px;
-  background: var(--paper-2); border: 2px solid var(--line); border-radius: var(--sketch); box-shadow: var(--shadow);
-  transform: rotate(.6deg); transition: transform .3s cubic-bezier(.3, 1.4, .5, 1);
-}
-.pick-card:hover { transform: rotate(-.6deg) translateY(-4px); }
-.pick-card .cover { width: 84px; flex: none; }
-.pick-info { display: grid; gap: 4px; }
-.pick-label { justify-self: start; font-size: 13px; padding: 0 10px; border-radius: 99px; background: color-mix(in srgb, var(--c) 30%, transparent); }
-.pick-tagline { font-family: var(--font-hand); font-size: 19px; line-height: 1.4; font-weight: normal; }
-.pick-title { color: var(--ink-2); font-size: 14px; }
-
-/* ── 區塊標題 */
-.sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 6px; }
-.sec-title { position: relative; margin: 0; font-family: var(--font-hand); font-weight: normal; font-size: 27px; display: flex; align-items: center; gap: 8px; }
-.sec-icon { font-size: 24px; }
-.squiggle { position: absolute; left: 34px; bottom: -8px; width: calc(100% - 30px); height: 10px; }
-.sec-sub { color: var(--ink-2); font-size: 14px; }
-.sec-more { margin-left: auto; font-size: 15px; text-decoration: none; color: var(--rust); }
-.sec-more:hover { text-decoration: underline wavy; }
-.sub-title { font-family: var(--font-hand); font-weight: normal; font-size: 21px; margin: 18px 0 0; }
-.read-year { margin-top: 14px; }
-.read-year h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 -18px; font-family: var(--font-hand); font-weight: normal; font-size: 19px; }
+/* 「我的書」每一年的標題、第一次打開的說明 */
+.read-year h4 { font-family: var(--font-hand); font-weight: normal; }
 .read-year h4 span { font-family: var(--font-body); font-size: 14px; color: var(--ink-2); }
-.wait { margin: 26px 0 -6px; font-family: var(--font-hand); font-size: 22px; color: var(--ink-2); }
+.wait { font-family: var(--font-hand); font-size: 22px; color: var(--ink-2); }
 
 /* ── 全部書籍（格子） */
 .all-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 30px 22px; margin-top: 22px; }
@@ -137,13 +100,12 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .detail-meta a.tag { padding: 3px 12px; }
 
 /* ── 書架 */
-.shelf { position: relative; margin-top: 4px; }
 .shelf-books {
-  /* 上方留 58px：書被指到時會往上浮，書名小紙條在書的上面，橫向捲動的容器會把超出的部分切掉 */
-  display: flex; align-items: flex-end; gap: clamp(14px, 2vw, 26px); padding: 58px 18px 0; min-height: calc(var(--book-h) + 64px);
+  /* 上方要留空（store.css）：書被指到時會往上浮，書名小紙條在書的上面，橫向捲動的容器會把超出的部分切掉 */
+  display: flex; align-items: flex-end; gap: clamp(14px, 2vw, 26px); min-height: calc(var(--book-h) + 56px);
   overflow-x: auto; overflow-y: hidden; /* 書微微傾斜會超出兩三像素，不要因此冒出直的捲軸 */ scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #d6bf9f transparent;
 }
-.plank { display: block; width: 100%; height: 30px; margin-top: -6px; position: relative; z-index: 1; }
+.plank { display: block; width: 100%; position: relative; z-index: 1; }
 .book {
   position: relative; flex: none; padding: 0; border: 0; background: none; scroll-snap-align: start;
   width: calc(var(--book-h) * .68); transform: rotate(var(--tilt)); transform-origin: bottom center;
@@ -188,8 +150,8 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 /* 最左、最右的書：紙條往內對齊，不然會超出書架被切掉 */
 .shelf-books .book:first-child .book-tip { left: 0; transform: translate(0, 6px) rotate(-2deg); }
 .shelf-books .book:first-child:hover .book-tip, .shelf-books .book:first-child:focus-visible .book-tip { transform: translate(0, 0) rotate(-2deg); }
-.shelf-books .book:last-child:not(:first-child) .book-tip { left: auto; right: 0; transform: translate(0, 6px) rotate(-2deg); }
-.shelf-books .book:last-child:not(:first-child):hover .book-tip, .shelf-books .book:last-child:not(:first-child):focus-visible .book-tip { transform: translate(0, 0) rotate(-2deg); }
+.shelf-books .book.end:not(:first-child) .book-tip { left: auto; right: 0; transform: translate(0, 6px) rotate(-2deg); }
+.shelf-books .book.end:not(:first-child):hover .book-tip, .shelf-books .book.end:not(:first-child):focus-visible .book-tip { transform: translate(0, 0) rotate(-2deg); }
 .book-title { display: block; margin-top: 8px; font-size: 13px; line-height: 1.35; text-align: center; }
 
 /* ── 博客來風格書卡 */
@@ -225,9 +187,13 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
   background: linear-gradient(90deg, transparent, rgba(63, 51, 40, .14) 45%, rgba(63, 51, 40, .2) 50%, rgba(63, 51, 40, .14) 55%, transparent);
 }
 .detail-page { padding: 34px 30px; }
-.detail-page.left { background: linear-gradient(90deg, #f3e8d4, #f8f0e1); border-radius: 10px 0 0 14px; display: grid; place-items: center; }
+.detail-page.left { background: linear-gradient(90deg, #f3e8d4, #f8f0e1); border-radius: 10px 0 0 14px; display: grid; place-items: start center; }
+.detail-stand { position: sticky; top: max(24px, calc(50vh - 245px)); display: grid; justify-items: center; gap: 16px; width: 100%; padding-bottom: 6px; }
+.detail-stand .btn { font-size: 17px; padding: 8px 24px; margin-top: 8px; }
+.seal { display: grid; justify-items: center; padding: 4px 13px 5px; border: 2px solid; border-radius: 5px 7px 6px 8px; font-family: var(--font-hand); font-size: 16px; line-height: 1.3; letter-spacing: .14em; color: #b0452f; opacity: .8; transform: rotate(-5deg); } /* 藏書章 */
+.seal span { font-size: 13px; letter-spacing: .05em; }
 .detail-page.right { transform-origin: left center; backface-visibility: hidden; }
-.detail-cover { width: 100%; max-width: 230px; }
+.detail-cover { width: 100%; max-width: clamp(110px, calc((100vh - 185px) * .66), 230px); } /* 手機橫放時封面小一點，「開始閱讀」才看得到 */
 .detail-cover .cover { transform: rotate(-1.5deg); box-shadow: 4px 6px 0 rgba(63, 51, 40, .2), 10px 18px 30px -10px rgba(63, 51, 40, .6); }
 .detail-label {
   display: inline-block; font-size: 14px; padding: 1px 12px; border-radius: 99px; background: color-mix(in srgb, var(--c) 28%, transparent);
@@ -278,9 +244,6 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 }
 .toast.show { animation: toast .35s cubic-bezier(.3, 1.6, .5, 1); }
 @keyframes toast { from { transform: translate(-50%, 20px); opacity: 0; } }
-
-.foot { display: flex; justify-content: center; gap: 18px; padding: 26px; color: var(--ink-3); font-size: 14px; border-top: 1.5px dashed rgba(63, 51, 40, .2); }
-.foot a { color: var(--ink-3); }
 
 /* ── 閱讀器 */
 .reader {
@@ -519,13 +482,6 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
   .logo-text { font-size: 21px; }
   .logo-sheep { width: 38px; height: 38px; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
-  /* 手機：分類排成一列左右滑，邊緣淡出表示還有更多 */
-  .chips { position: relative; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-top: 10px; scrollbar-width: none; overscroll-behavior-x: contain; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chips.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
-  .chips.fade-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%); mask-image: linear-gradient(90deg, transparent, #000 18%); }
-  .chips.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
-  .chip { padding: 3px 11px; font-size: 14px; }
   .icon-btn { width: 38px; height: 38px; }
   .card-body { grid-template-columns: 104px 1fr; gap: 14px; }
   .card-left .book { width: 96px; --book-h: 142px; }
@@ -535,6 +491,9 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
   .detail-page { padding: 24px 20px; }
   .detail-page.left { border-radius: 10px 14px 0 0; padding-bottom: 6px; }
   .detail-cover { max-width: 150px; }
+  .detail-stand { position: relative; top: auto; gap: 10px; }
+  .seal { position: absolute; right: -10px; bottom: 76px; padding: 3px 7px 4px; font-size: 13px; letter-spacing: .06em; }
+  .seal span { font-size: 11.5px; }
   .detail-close { top: 8px; right: 8px; }
   .modal { align-items: start; padding: 10px; }
   /* 手機的工具列只留圖示 */

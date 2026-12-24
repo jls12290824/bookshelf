@@ -1,7 +1,7 @@
 // 關係圖譜的資料和計算（不碰畫面）
 // 點：書（同一套收成一個點）、標籤、作者；分類名稱也當成一個點，排版時書才會讓出寫字的位置
 // 線：書有這個標籤、書是這位作者寫的、書裡提到另一本書
-import { MENTIONS } from "./links.js?v=adc707e68d";
+import { MENTIONS } from "./links.js?v=81f2c737db";
 
 /** 圖上放不下長書名：去掉副標題和括號；雜誌去掉刊名 */
 export function shortName(b) {

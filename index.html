@@ -7,12 +7,14 @@
 <link rel="icon" href="img/logo.png">
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#f6eedf">
+<meta name="theme-color" content="#6d4a2e">
 <meta name="apple-mobile-web-app-title" content="小羊的書櫃">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Iansui&family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=adc707e68d">
+<script>(function (h) { if (h > 17 || h < 5) document.documentElement.classList.add("night"); })(new Date().getHours()); // 傍晚六點以後是晚上的書局</script>
+<link rel="stylesheet" href="css/style.css?v=81f2c737db">
+<link rel="stylesheet" href="css/store.css?v=81f2c737db">
 <script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"></script>
 </head>
 <body>
@@ -53,18 +55,19 @@
   </nav>
 </header>
 
-<nav class="chips" id="chips"></nav>
+<nav class="chips" id="chips" aria-label="主要頁面"></nav>
+<nav class="cats" id="cats" aria-label="書的分類"></nav>
 <main id="view" class="view"></main>
 
 <footer class="foot">
-  <span>小羊的書櫃 · 一頁一頁，慢慢讀</span>
-  <a href="admin.html">後台</a>
+  <p>謝謝光臨 · 一頁一頁，慢慢讀</p>
+  <div><button type="button" id="btn-door">🚪 再推一次門</button><a href="admin.html">後台</a></div>
 </footer>
 
 <div id="modal-root"></div>
 <div id="reader-root"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="js/app.js?v=adc707e68d"></script>
+<script type="module" src="js/app.js?v=81f2c737db"></script>
 </body>
 </html>

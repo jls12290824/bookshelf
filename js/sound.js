@@ -1,5 +1,5 @@
 // 音效全部用 Web Audio 即時合成：紙張摩擦、抽書、翻頁、鉛筆，以及環境音
-import { api } from "./data.js?v=adc707e68d";
+import { api } from "./data.js?v=81f2c737db";
 
 let ctx, master, ambBus;
 let muted = api.prefs.get("muted", false);
@@ -86,6 +86,11 @@ export const sfx = {
   },
   pop() { // 小提示
     tone({ freq: 660, freq2: 990, dur: 0.12, gain: 0.07, type: "triangle" });
+  },
+  bell() { // 推開店門，門上的鈴鐺叮鈴一聲
+    [[0, 1], [0.12, 0.55], [0.31, 0.75], [0.45, 0.35]].forEach(([delay, v]) =>
+      [[2349, 0.05, 1], [3530, 0.026, 0.7], [5290, 0.014, 0.4]].forEach(([freq, gain, dur]) => tone({ freq, dur, gain: gain * v, delay })));
+    burst({ dur: 0.7, f1: 260, f2: 150, q: 3, gain: 0.07, color: "brown", delay: 0.2 }); // 木門
   },
   dice() {
     for (let i = 0; i < 5; i++) tone({ freq: 500 + Math.random() * 700, dur: 0.05, gain: 0.05, type: "triangle", delay: i * 0.07 });

@@ -1,13 +1,14 @@
-import { api } from "./data.js?v=adc707e68d";
-import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=adc707e68d";
-import { CATEGORIES, catOf } from "./config.js?v=adc707e68d";
-import { coverEl } from "./covers.js?v=adc707e68d";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=adc707e68d";
-import { openReader } from "./reader.js?v=adc707e68d";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=adc707e68d";
-import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=adc707e68d";
-import { bookStrip, slip } from "./graph-ui.js?v=adc707e68d";
-import { isRead, readDay, setRead, isDone, thisYear, today, dayText, dayShort, dayLine, askDone } from "./finished.js?v=adc707e68d";
+import { api, setGateScene } from "./data.js?v=81f2c737db";
+import { storefront, goOutside } from "./storefront.js?v=81f2c737db";
+import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=81f2c737db";
+import { CATEGORIES, catOf } from "./config.js?v=81f2c737db";
+import { coverEl } from "./covers.js?v=81f2c737db";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=81f2c737db";
+import { openReader } from "./reader.js?v=81f2c737db";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=81f2c737db";
+import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=81f2c737db";
+import { bookStrip, slip } from "./graph-ui.js?v=81f2c737db";
+import { isRead, readDay, setRead, isDone, thisYear, today, dayText, dayShort, dayLine, askDone } from "./finished.js?v=81f2c737db";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -70,51 +71,64 @@ function shelfItems(list) {
   return out;
 }
 
-// 手繪木頭層板
+// 手繪木頭層板：木紋是底圖，這裡只畫歪歪的墨線
 function drawPlank(svg) {
   const w = svg.clientWidth || svg.parentElement.clientWidth;
   if (!w || !window.rough) return;
-  svg.setAttribute("viewBox", `0 0 ${w} 30`);
+  svg.setAttribute("viewBox", `0 0 ${w} 20`);
   svg.innerHTML = "";
   const rc = rough.svg(svg), seed = (w % 97) + 1;
-  svg.appendChild(rc.rectangle(4, 6, w - 8, 14, { fill: "#c89566", fillStyle: "solid", stroke: "#6b4a2e", strokeWidth: 1.6, roughness: 1.3, seed }));
-  svg.appendChild(rc.line(10, 12, w - 20, 11, { stroke: "#a87548", strokeWidth: 1, roughness: 2, seed: seed + 1 }));
-  svg.appendChild(rc.line(14, 24, w - 14, 25, { stroke: "rgba(80,55,30,.35)", strokeWidth: 3, roughness: 2.2, seed: seed + 2 }));
+  svg.appendChild(rc.line(0, 1.5, w, 1.5, { stroke: "#3b2414", strokeWidth: 1.6, roughness: 1.2, seed }));
+  svg.appendChild(rc.line(0, 5, w, 5, { stroke: "rgba(255,232,190,.45)", strokeWidth: 1.4, roughness: 1.6, seed: seed + 1 }));
+  svg.appendChild(rc.line(0, 18.5, w, 18.5, { stroke: "#3b2414", strokeWidth: 1.8, roughness: 1.2, seed: seed + 2 }));
 }
 const plankRO = new ResizeObserver((entries) => entries.forEach((e) => drawPlank(e.target)));
 
 const shelf = (list, { items = shelfItems(list), ...opts } = {}) => onPlank(items.map(({ book, stack }) => bookEl(book, { stack, ...opts })));
+// 每一格書架放一樣小擺飾，夾在書中間，位置輪流換；書不多時放在最右邊
+const PROPS = [["lamp", 98, 170, 258], ["cat", 62, 250, 131], ["plant", 104, 210, 228], ["books", 76, 220, 163], ["globe", 100, 180, 250], ["sheep", 96, 200, 240], ["clock", 92, 170, 231], ["tea", 92, 190, 224]];
+const PROP_SPOT = [6, 4, 7, 5];
+let propAt = 0;
+function prop() {
+  const [name, height, w, k] = PROPS[propAt++ % PROPS.length];
+  return h("img", { class: "prop", src: `img/shop/p-${name}.webp`, alt: "", loading: "lazy", width: Math.round((height * w) / k), height, draggable: "false" });
+}
+/** 還沒有書的空書架：背板上釘一張紙條，說明什麼會放到這裡 */
+const emptyShelf = (say) => { const s = onPlank([h("p", { class: "shelf-note" }, say)]); s.classList.add("bare"); return s; };
 function onPlank(els) {
-  const row = h("div", { class: "shelf-books" }, els);
+  const spot = PROP_SPOT[propAt % PROP_SPOT.length], nice = prop(), mid = els.length > spot + 1;
+  els[els.length - 1]?.classList.add("end");
+  const row = h("div", { class: "shelf-books" }, mid ? [...els.slice(0, spot), nice, ...els.slice(spot)] : [...els, h("div", { class: "props" }, nice, els.length < 6 ? prop() : null)]);
   const plank = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   plank.setAttribute("class", "plank"); plank.setAttribute("preserveAspectRatio", "none");
   plankRO.observe(plank);
   return h("div", { class: "shelf" }, row, plank);
 }
 
-// 手繪底線
-function squiggle(color) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 120 10"); svg.setAttribute("class", "squiggle");
-  if (window.rough) svg.appendChild(rough.svg(svg).curve([[2, 6], [30, 3], [60, 7], [90, 3], [118, 5]], { stroke: color, strokeWidth: 2.2, roughness: 1.2 }));
-  return svg;
-}
-
 // ── 頁面
+// 關係圖譜的圖示：蜘蛛網的表情符號太淡，在木頭和紙牌上都看不清楚
+const webIcon = () => { const s = h("span", { class: "web-icon", "aria-hidden": "true" }); s.innerHTML = `<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M6 6.5 12.5 12M12.5 12 19 6M12.5 12 6.5 18.5M12.5 12l6 6.5M6 6.5l.5 12" fill="none" stroke="#5b3a22" stroke-width="1.7" stroke-linecap="round"/><g stroke="#3b2414" stroke-width="1.3"><circle cx="12.5" cy="12" r="3.7" fill="#f0b44c"/><circle cx="6" cy="6.3" r="2.9" fill="#8db3a0"/><circle cx="19" cy="5.8" r="2.6" fill="#d98a7c"/><circle cx="6.5" cy="18.7" r="2.6" fill="#88a4c9"/><circle cx="18.6" cy="18.6" r="2.9" fill="#b6a1cf"/></g></svg>`; return s; };
+const cats = $("#cats");
 function renderChips(active) {
-  const chips = $("#chips"); chips.innerHTML = "";
-  const mk = (label, href, key) => h("a", { class: "chip" + (active === key ? " on" : ""), href, onclick: () => sfx.pencil() }, label);
-  chips.append(mk("📚 全部書架", "#/", "home"), mk("📖 全部書籍", "#/all", "all"), mk("🕸️ 關係圖譜", "#/g", "graph"), mk("🔖 我的書", "#/me", "me"));
-  CATEGORIES.forEach((c) => chips.append(mk(`${c.icon} ${c.name}`, "#/c/" + encodeURIComponent(c.name), c.name)));
-  // 手機上分類是一列可以左右滑的：把目前的分類捲到中間，左右兩邊有東西時淡出提示
-  const on = chips.querySelector(".on");
-  if (on && chips.scrollWidth > chips.clientWidth) chips.scrollLeft = on.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
-  syncChipFade();
+  propAt = 0; document.body.dataset.page = active || "";
+  const mk = (cls, icon, label, href, key, color) => h("a", { class: cls + (active === key ? " on" : ""), href, style: color ? `--c:${color}` : null, "aria-current": active === key ? "page" : null, onclick: () => sfx.pencil() }, h("span", { class: "ic" }, icon), label);
+  // 四個主要頁面：從橫樑垂下來的木頭吊牌
+  $("#chips").replaceChildren(...[["📚", "全部書架", "#/", "home"], ["📖", "全部書籍", "#/all", "all"], [webIcon(), "關係圖譜", "#/g", "graph"], ["🔖", "我的書", "#/me", "me"]].map((x) => mk("chip", ...x)));
+  // 十二個分類：貼在層板邊緣的紙標籤。首頁放在店內那張圖下面，其他頁放在吊牌下面
+  cats.replaceChildren(h("div", { class: "cats-in" }, CATEGORIES.map((c) => mk("cat", c.icon, c.name, "#/c/" + encodeURIComponent(c.name), c.name, c.color))));
+  $("#chips").after(cats); showCat();
+}
+// 手機上分類是一列可以左右滑的：把目前的分類捲到中間，左右兩邊有東西時淡出提示
+function showCat() {
+  const row = cats.firstElementChild, on = row.querySelector(".on");
+  row.addEventListener("scroll", syncCatFade, { passive: true });
+  if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+  syncCatFade();
 }
 
 function sectionHead(icon, title, color, sub, link) {
-  return h("div", { class: "sec-head" },
-    h("h2", { class: "sec-title" }, h("span", { class: "sec-icon" }, icon), title, squiggle(color)),
+  return h("div", { class: "sec-head", style: `--c:${color}` },
+    h("h2", { class: "sec-title" }, h("span", { class: "sec-icon" }, icon), title),
     sub ? h("span", { class: "sec-sub" }, sub) : null,
     link ? h("a", { class: "sec-more", href: link }, "看全部 →") : null);
 }
@@ -150,21 +164,28 @@ function newest(n = 12) {
   return out;
 }
 
+// 走進店裡看到的樣子：店內的圖當背景，左邊黑板寫問候，右邊是今日選書
+const clauses = (t) => (t.match(/[^，。？！；：]+[，。？！；：」』]*/g) || [t]).map((s) => h("span", { class: "clause" }, s)); // 要換行就換在標點後面
+const hello = () => { const n = new Date().getHours(); return n < 5 ? "夜深了" : n < 11 ? "早安" : n < 18 ? "午安" : "晚安"; };
+const lights = () => (document.documentElement.classList.contains("night") ? ["☀️", "看白天的書局"] : ["🌙", "看晚上的書局"]);
+function heroScene(title, line, ...more) {
+  const lamp = h("button", { class: "hero-lamp", title: lights()[1], "aria-label": lights()[1], onclick: () => { // 開燈、關燈：這次想看白天還是晚上
+    document.documentElement.classList.toggle("night"); sfx.pop(); const [icon, say] = lights(); lamp.textContent = icon; lamp.title = say; lamp.setAttribute("aria-label", say); } }, lights()[0]);
+  return h("section", { class: "hero" }, h("div", { class: "hero-room", "aria-hidden": "true" }),
+    h("div", { class: "hero-in" }, h("div", { class: "hero-board" }, h("p", { class: "hero-hello" }, clauses(title)), h("p", { class: "hero-count" }, line)), more, lamp));
+}
 function renderHome() {
   renderChips("home");
   const v = $("#view"); v.innerHTML = "";
   const pick = todayPick(), cat = catOf(pick.category);
-  const hello = new Date().getHours() < 11 ? "早安" : new Date().getHours() < 18 ? "午安" : "晚安";
-  v.append(h("section", { class: "hero" },
-    h("div", { class: "hero-text" },
-      h("p", { class: "hero-hello" }, `${hello}，今天想讀點什麼？`),
-      h("p", { class: "hero-count" }, `書櫃裡有 ${BOOKS.length} 本書，分成 ${CATEGORIES.length} 個書架。`)),
+  v.append(heroScene(`${hello()}，今天想讀點什麼？`, `書櫃裡有 ${BOOKS.length} 本書，分成 ${CATEGORIES.length} 個書架。`,
     h("button", { class: "pick-card", onclick: (e) => openDetail(pick.id, e.currentTarget.querySelector(".cover")), onmouseenter: () => sfx.hover() },
       coverEl(pick, api.coverUrl(pick)),
       h("div", { class: "pick-info" },
         h("span", { class: "pick-label", style: `--c:${cat.color}` }, "今日小羊選書"),
-        h("strong", { class: "pick-tagline" }, pick.tagline),
-        h("span", { class: "pick-title" }, `《${pick.title}》${pick.author ? " · " + pick.author : ""}`)))));
+        h("strong", { class: "pick-tagline" }, clauses(pick.tagline)),
+        h("span", { class: "pick-title" }, `《${pick.title}》${pick.author ? " · " + pick.author : ""}`)))), cats);
+  showCat();
 
   const cont = continueReading();
   if (cont.length) v.append(h("section", { class: "shelf-section" }, sectionHead("📖", "繼續閱讀", "#c9894b", "上次讀到一半的書"), shelf(cont)));
@@ -199,17 +220,18 @@ function card(b) {
 function renderList(title, icon, color, list, sub, key) {
   renderChips(key);
   const v = $("#view"); v.innerHTML = "";
-  v.append(sectionHead(icon, title, color, sub));
-  if (!list.length) { v.append(h("p", { class: "empty" }, "這裡還沒有書。")); return; }
+  const head = sectionHead(icon, title, color, sub);
+  if (!list.length) { v.append(h("section", { class: "shelf-section" }, head, emptyShelf("這裡還沒有書。"))); return; }
   const order = SUBMAP[key] || [], rank = (s) => (order.includes(s) ? order.indexOf(s) : 999);
   const subs = [...new Set(list.map((b) => b.sub).filter(Boolean))].sort((a, b) => rank(a) - rank(b));
   if (subs.length > 1) {
+    v.append(head);
     const rest = list.filter((b) => !b.sub);
     [...subs, ...(rest.length ? [""] : [])].forEach((s) => {
       const part = s ? list.filter((b) => b.sub === s) : rest;
       v.append(h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, `${s || "其他"}（${part.length}）`), shelf(part)));
     });
-  } else v.append(h("section", { class: "shelf-section" }, shelf(list)));
+  } else v.append(h("section", { class: "shelf-section" }, head, shelf(list)));
   v.append(h("div", { class: "cards" }, shelfItems(list).map(({ book }) => card(book))));
 }
 
@@ -241,7 +263,7 @@ function renderAll(sort) {
   const draw = () => {
     const list = BOOKS.filter((b) => (!allView.cat || b.category === allView.cat) && SHOWS[allView.show][1](b)).sort(SORTS[allView.sort][1]);
     head.replaceChildren(sectionHead("📖", "全部書籍", "#c9894b", list.length === BOOKS.length ? `共 ${list.length} 本` : `${list.length} 本（全部 ${BOOKS.length} 本）`));
-    grid.replaceChildren(list.length ? bookGrid(list) : h("p", { class: "empty" }, "沒有符合的書，換個條件看看？"));
+    grid.replaceChildren(list.length ? bookGrid(list) : emptyShelf("沒有符合的書，換個條件看看？"));
   };
   v.append(head, h("div", { class: "all-tools" },
     pick("sort", "排序", Object.entries(SORTS).map(([k, x]) => [k, x[0]])),
@@ -266,9 +288,9 @@ const shelfView = {
 async function renderGraph(focus, start, again) {
   renderChips("graph");
   const v = $("#view"); v.innerHTML = "";
-  v.append(sectionHead("🕸️", "關係圖譜", "#c9894b", "同標籤、同作者、書裡互相提到的書，都用線連起來"));
+  v.append(sectionHead(webIcon(), "關係圖譜", "#c9894b", "同標籤、同作者、書裡互相提到的書，都用線連起來"));
   const box = h("div", { class: "gr" }); v.append(box);
-  const { openGraph } = await import("./graph.js?v=adc707e68d");
+  const { openGraph } = await import("./graph.js?v=81f2c737db");
   if (!box.isConnected) return; // 還沒載入完就換頁了
   if (focus || start) history.replaceState(history.state, "", "#/g"); // 從哪本書進來只用一次：去別頁再返回，要停在離開時的地方
   openGraph(box, { books: BOOKS, shows: SHOWS, shelf: shelfView, focus: BY_ID[focus] ? focus : null, start, again, open: (id) => openDetail(id, null),
@@ -291,7 +313,7 @@ function nextReads() {
   const g = graphOf(BOOKS), { list, seeds } = suggest(g, shelfView);
   if (!seeds.length || !list.length) return null;
   const why = (o) => (o.next ? `接著讀第 ${o.next.vol} 集` : o.fav ? "收藏了，還沒讀" : `和《${g.nodes[o.from[0].i].label}》有關`);
-  return h("section", { class: "shelf-section" }, h("div", { class: "rel-head" }, h("h3", { class: "sub-title" }, "🧭 接著可以讀"), h("a", { href: "#/g?play=next" }, "看推薦的理由 ›")),
+  return h("section", { class: "shelf-section" }, h("div", { class: "rel-head" }, h("h3", { class: "sub-title alone" }, "🧭 接著可以讀"), h("a", { href: "#/g?play=next" }, "看推薦的理由 ›")),
     bookStrip(list.slice(0, 10).map((o) => ({ book: nextVol(g.nodes[o.i], isRead), why: why(o) })), (id) => openDetail(id, null)));
 }
 
@@ -306,7 +328,7 @@ function renderTag(tag) {
   v.append(sectionHead("🏷️", tag, "#c9894b", `這個標籤有 ${list.length} 本`));
   const top = [...near].sort((a, z) => z[1] - a[1]).slice(0, 12);
   if (top.length) v.append(h("div", { class: "near-tags" }, h("span", {}, "相關標籤："), top.map(([t]) => tagLink(t, BOOKS.filter((b) => (b.tags || []).includes(t)).length))));
-  v.append(list.length ? bookGrid(list) : h("p", { class: "empty" }, "這個標籤還沒有書。"));
+  v.append(list.length ? bookGrid(list) : emptyShelf("這個標籤還沒有書。"));
 }
 
 function renderCategory(name) {
@@ -323,7 +345,7 @@ function renderSearch(q) {
   renderChips(null);
   const v = $("#view"); v.innerHTML = "";
   v.append(sectionHead("🔍", `「${q}」`, "#c9894b", `找到 ${list.length} 本`));
-  if (!list.length) v.append(h("p", { class: "empty" }, "找不到符合的書，換個關鍵字試試看？"));
+  if (!list.length) v.append(emptyShelf("找不到符合的書，換個關鍵字試試看？"));
   else v.append(h("div", { class: "cards" }, list.map(card)));
 }
 
@@ -333,23 +355,25 @@ function renderMe() {
   const s = myShelf(), cont = continueReading();
   const fav = BOOKS.filter((b) => s.fav[b.id]);
   const read = BOOKS.filter((b) => isRead(b)), now = thisYear(read);
-  v.append(sectionHead("🔖", "我的書", "#c9894b", `${now ? `今年讀完 ${now} 本 · ` : ""}讀過 ${read.length} 本 · 收藏 ${fav.length} 本`));
+  // 店裡靠窗的閱讀角落，字寫在左邊那面牆上
+  const nook = h("div", { class: "nook-in" }, h("h2", {}, "🔖 我的書"), h("p", { class: "nook-sum" }, `${now ? `今年讀完 ${now} 本 · ` : ""}讀過 ${read.length} 本 · 收藏 ${fav.length} 本`));
+  v.append(h("section", { class: "nook" }, h("div", { class: "nook-pic", "aria-hidden": "true" }), nook), cats); showCat();
   const u = api.user();
-  if (api.isGuest()) v.append(h("p", { class: "me-user" }, "👀 目前以訪客身分瀏覽（閱讀進度只記在這台裝置）",
+  if (api.isGuest()) nook.append(h("p", { class: "me-user" }, "👀 目前以訪客身分瀏覽（閱讀進度只記在這台裝置）",
     h("button", { class: "btn small", onclick: () => api.signIn() }, "用 Google 帳號登入")));
-  else if (u) v.append(h("p", { class: "me-user" }, `👋 ${u.name}（${u.email}）`,
+  else if (u) nook.append(h("p", { class: "me-user" }, `👋 ${u.name}（${u.email}）`,
     h("button", { class: "btn small", onclick: () => api.signOut() }, "登出")));
   const kept = bookCacheInfo();
   if (kept.count) {
     const line = h("p", { class: "me-user" }, `📦 最近讀的 ${kept.count} 本書存在這台裝置（${Math.max(1, Math.round(kept.bytes / 1e6))} MB），再打開不用重新下載`,
       h("button", { class: "btn small", title: "清掉存在這台裝置的書檔；進度和筆記不受影響", onclick: async () => { await forgetBooks(); line.remove(); } }, "清掉"));
-    v.append(line);
+    nook.append(line);
   }
   const block = (title, list, empty) => h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, title),
-    list.length ? shelf(list) : h("p", { class: "empty" }, empty));
+    list.length ? shelf(list) : emptyShelf(empty));
   v.append(...[block("📖 正在讀", cont, "還沒有讀到一半的書。"), nextReads(),
     block("❤️ 我的收藏", fav, "在書的介紹頁按「收藏」，就會放到這裡。"),
-    read.length ? h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, "✓ 讀過了"), readShelves(read)) : block("✓ 讀過了", [], "讀完的書會出現在這裡。"),
+    read.length ? h("section", { class: "shelf-section" }, h("h3", { class: "sub-title alone" }, "✓ 讀過了"), readShelves(read)) : block("✓ 讀過了", [], "讀完的書會出現在這裡。"),
     notebookSection(BOOKS, { open: (book, at) => {
       const before = JSON.stringify(api.notes.get(book.id));
       openNotebook(book, { focusAt: at,
@@ -425,11 +449,8 @@ function openDetail(id, fromEl) {
       h("span", { class: "tag" }, b.format === "AUDIO" ? "說書音檔" : b.format),
       b.series ? h("span", { class: "tag" }, `${b.series} 第 ${b.vol} 集`) : null,
       ...(b.tags || []).map((t) => tagLink(t))),
-    h("div", { class: "detail-actions" },
-      canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
-      b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
-      favBtn, readBtn, b.format === "AUDIO" ? null : noteBtn,
-      h("button", { class: "btn ghost", title: "看這本書跟哪些書有關", onclick: () => toGraph(b.id) }, "🕸️ 關係圖譜"), dlBtn),
+    h("div", { class: "detail-actions" }, favBtn, readBtn, b.format === "AUDIO" ? null : noteBtn,
+      h("button", { class: "btn ghost", title: "看這本書跟哪些書有關", onclick: () => toGraph(b.id) }, webIcon(), " 關係圖譜"), dlBtn),
     when.el,
     vols.length > 1 ? h("div", { class: "vols" },
       h("div", { class: "vols-title" }, `${b.series}・共 ${vols.length} 集`),
@@ -439,7 +460,10 @@ function openDetail(id, fromEl) {
       }, coverEl(x, api.coverUrl(x)), h("span", {}, x.vol))))) : null, relatedBox(b));
 
   const book = h("div", { class: "detail-book" },
-    h("div", { class: "detail-page left" }, h("div", { class: "detail-cover" }, coverBox)), page,
+    h("div", { class: "detail-page left" }, h("div", { class: "detail-stand" }, h("div", { class: "detail-cover" }, coverBox), // 右邊再長，封面和「開始閱讀」都停在眼前
+      canRead ? h("button", { class: "btn primary", onclick: () => { closeDetail(); openReader(b, { mode: "book" }); } }, "📖 " + readLabel) : null,
+      b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
+      h("div", { class: "seal" }, "小羊藏書", h("span", {}, `第 ${+b.id.slice(1)} 號`)))), page,
     h("button", { class: "detail-close", "aria-label": "關閉", onclick: () => closeDetail() }, "✕"));
   const modal = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": b.title,
     onclick: (e) => { if (e.target === modal) closeDetail(); } }, book);
@@ -502,15 +526,16 @@ function route(keepScroll) {
   if (bid && BY_ID[bid] && !detailOpen) openDetail(bid, null);
 }
 
-function syncChipFade() {
-  const c = $("#chips"), max = c.scrollWidth - c.clientWidth;
+function syncCatFade() {
+  const c = cats.firstElementChild; if (!c) return;
+  const max = c.scrollWidth - c.clientWidth;
   c.classList.toggle("fade-l", max > 2 && c.scrollLeft > 2);
   c.classList.toggle("fade-r", max > 2 && c.scrollLeft < max - 2);
 }
 
 function setupTools() {
-  $("#chips").addEventListener("scroll", syncChipFade, { passive: true });
-  window.addEventListener("resize", syncChipFade);
+  window.addEventListener("resize", syncCatFade);
+  $("#btn-door").onclick = goOutside;
   const soundBtn = $("#btn-sound");
   const syncSound = () => soundBtn.classList.toggle("muted", isMuted());
   syncSound();
@@ -600,7 +625,10 @@ async function putBooks(list) {
 // 第一次打開，還沒有書目：先放空的書架，讓人知道正在準備
 function waiting() {
   const ghosts = () => onPlank(Array.from({ length: 10 }, (_, i) => h("div", { class: "book", style: `--tilt:${((i * 5) % 7 - 3) * .5}deg` }, h("div", { class: "cover is-loading" }))));
-  $("#view").replaceChildren(h("div", { class: "wait", role: "status" }, "🐑 小羊正在把書擺上書架，第一次打開會久一點…"), h("div", { "aria-hidden": "true" }, ghosts(), ghosts()));
+  const home = hashPath() === "#/";
+  if (home) renderChips("home");
+  $("#view").replaceChildren(...(home ? [heroScene(`${hello()}，請進請進！`, "先隨意逛逛，書馬上就擺好。"), cats] : []),
+    h("div", { class: "wait", role: "status" }, "🐑 小羊正在把書擺上書架，第一次打開會久一點…"), h("div", { class: "wait-shelves", "aria-hidden": "true" }, ghosts(), ghosts()));
 }
 
 /** 拿最新的書目；有新書就說一聲 */
@@ -618,6 +646,7 @@ const userKey = () => (api.user() || {}).email || "";
 const checkUser = () => { if (begun && shownAs !== userKey()) redraw(); };
 
 async function init() {
+  setGateScene(storefront); // 要登入時，先站在店門口
   setupTools();
   // 先擺出上次的書目，不用等；新的在背景拿，有變動再換上去
   try { const last = api.lastBooks(); if (last) await putBooks(last); } catch (e) { console.warn("上次的書目不能用", e); begun = false; }

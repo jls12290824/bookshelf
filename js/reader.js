@@ -1,12 +1,12 @@
 // 沉浸式閱讀器：外框和工具列、EPUB（epub.js）、小羊說書（音檔＋文稿）；PDF 在 pdfview.js
-import { api } from "./data.js?v=adc707e68d";
-import { sfx, holdMusic } from "./sound.js?v=adc707e68d";
-import { exportMd, spotOf } from "./notes.js?v=adc707e68d";
-import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=adc707e68d";
-import { pdfReader } from "./pdfview.js?v=adc707e68d";
-import { markTools } from "./marks.js?v=adc707e68d";
-import { findTools } from "./find.js?v=adc707e68d";
-import { plainText, lineTop } from "./textfind.js?v=adc707e68d";
+import { api } from "./data.js?v=81f2c737db";
+import { sfx, holdMusic } from "./sound.js?v=81f2c737db";
+import { exportMd, spotOf } from "./notes.js?v=81f2c737db";
+import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=81f2c737db";
+import { pdfReader } from "./pdfview.js?v=81f2c737db";
+import { markTools } from "./marks.js?v=81f2c737db";
+import { findTools } from "./find.js?v=81f2c737db";
+import { plainText, lineTop } from "./textfind.js?v=81f2c737db";
 
 let current = null;
 

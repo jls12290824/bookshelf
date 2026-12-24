@@ -1,7 +1,7 @@
 // 讀完的日期：記在「讀過」裡。介紹頁可以改、讀到最後關上書會問一聲、「我的書」依年份排
-import { api } from "./data.js?v=adc707e68d";
-import { h } from "./reader-kit.js?v=adc707e68d";
-import { sfx } from "./sound.js?v=adc707e68d";
+import { api } from "./data.js?v=81f2c737db";
+import { h } from "./reader-kit.js?v=81f2c737db";
+import { sfx } from "./sound.js?v=81f2c737db";
 
 const two = (n) => String(n).padStart(2, "0");
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };

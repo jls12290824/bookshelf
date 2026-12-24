@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=adc707e68d";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=adc707e68d";
+import { CONFIG } from "./config.js?v=81f2c737db";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=81f2c737db";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -87,6 +87,10 @@ async function postJson(url, body) {
   if (!r.ok) throw new Error(j.error || "儲存失敗"); return j;
 }
 
+// 登入畫面的佈景：書櫃首頁佈置成店門口（storefront.js），後台沒有
+let scene = null;
+export const setGateScene = (fn) => (scene = fn);
+
 // ───────── Google：Google 帳號登入 → Apps Script 給書目 → 用自己的權限直接讀雲端硬碟的書檔
 const gdrive = (() => {
   const G = CONFIG.google;
@@ -126,25 +130,34 @@ const gdrive = (() => {
   });
 
   // 登入卡片（也用在登入過期時）。按鈕按下去登入成功才 resolve("login")；
-  // allowGuest 時多一個「以訪客身分進入」，按了 resolve("guest")
-  let gating = null;
-  function gate(text, label, prompt = "", allowGuest = true) {
+  // allowGuest 時多一個「以訪客身分進入」，按了 resolve("guest")。
+  // front：剛打開網站、還沒進門。書櫃首頁會佈置成店門口，登入後推門走進去
+  let gating = null, walking = null;
+  function gate(text, label, prompt = "", allowGuest = true, front = false) {
     if (gating) return gating;
+    if (walking) return walking.then(() => gate(text, label, prompt, allowGuest, front)); // 正在走進門，走完再說
     gating = new Promise((resolve) => {
       const el = document.createElement("div");
-      el.className = "gate" + (last ? " soft" : ""); // 書架已經擺出來了：半透明，看得到後面的書
+      el.className = "gate";
       el.innerHTML = `<div class="gate-card"><div class="gate-logo"></div><h1>小羊的書櫃</h1>
         <p class="gate-text"></p><button class="btn primary gate-btn"></button>
         <button class="btn ghost gate-guest">以訪客身分進入</button>
         <p class="gate-note">訪客也能看書；用 Google 帳號登入的家人還可以下載書檔、使用後台。</p>
         <p class="gate-err" role="alert"></p></div>`;
+      const shop = front && scene ? scene(el) : null;
+      if (last && !shop) el.classList.add("soft"); // 書架已經擺出來了：半透明，看得到後面的書
       const logo = document.querySelector(".logo-sheep");
       if (logo) { const c = logo.cloneNode(true); c.className = ""; c.src = "img/logo-512.png"; el.querySelector(".gate-logo").append(c); }
       el.querySelector(".gate-text").textContent = text;
       const btn = el.querySelector(".gate-btn"), err = el.querySelector(".gate-err"), gbtn = el.querySelector(".gate-guest");
       if (!allowGuest || !G.apiKey) { gbtn.remove(); el.querySelector(".gate-note").remove(); }
       const behind = [...document.body.children].filter((x) => !x.inert); behind.forEach((x) => (x.inert = true)); // 卡片開著時，後面的書架先不能按
-      const done = (how) => { behind.forEach((x) => (x.inert = false)); el.classList.add("bye"); setTimeout(() => el.remove(), 400); gating = null; resolve(how); };
+      const free = () => behind.forEach((x) => (x.inert = false));
+      const done = (how) => {
+        gating = null; resolve(how); // 推門走進去的同時，後面已經在準備書目
+        if (shop) { walking = shop.enter().catch(() => el.remove()).then(() => { walking = null; free(); }); return; }
+        free(); el.classList.add("bye"); setTimeout(() => el.remove(), 400);
+      };
       btn.textContent = label;
       // 登入視窗要在按下去的當下打開，所以 Google 的登入程式要先載好，按鈕才能按
       const prepare = () => { btn.disabled = true; return loadGis().catch((e) => (err.textContent = e.message)).finally(() => (btn.disabled = false)); };
@@ -204,7 +217,7 @@ const gdrive = (() => {
         if (e.code !== "denied" || guest) throw e;
         if (tok !== used) continue; // 另一個請求已經請他換過帳號了
         tok = null; store.set("gtoken", null);
-        if ((await gate(e.message, "換一個帳號登入", "select_account")) === "guest") becomeGuest();
+        if ((await gate(e.message, "換一個帳號登入", "select_account", true, !last)) === "guest") becomeGuest();
       }
     }
   }
@@ -294,7 +307,7 @@ const gdrive = (() => {
       if (guest) return (me = GUEST); // 上次選了訪客，直接進來
       loadGis().catch(() => {}); // 先載好，要登入時才不用等
       if (!valid(5)) {
-        const how = await gate(tok ? "好久不見！點一下就能繼續看書。" : "歡迎來到小羊的書櫃！", "用 Google 帳號登入");
+        const how = await gate(tok ? "好久不見！點一下就能繼續看書。" : "歡迎來到小羊的書櫃！", "用 Google 帳號登入", "", true, true);
         if (how === "guest") { becomeGuest(); return me; }
       }
       if (!quick) await ask("me");

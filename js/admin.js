@@ -1,8 +1,8 @@
 // 後台：書目清單與編輯、上架新書、管理背景音樂
-import { api } from "./data.js?v=adc707e68d";
-import { CATEGORIES } from "./config.js?v=adc707e68d";
-import { coverEl } from "./covers.js?v=adc707e68d";
-import { readBook, guessFields, tidyAuthor, findSame } from "./bookmeta.js?v=adc707e68d";
+import { api } from "./data.js?v=81f2c737db";
+import { CATEGORIES } from "./config.js?v=81f2c737db";
+import { coverEl } from "./covers.js?v=81f2c737db";
+import { readBook, guessFields, tidyAuthor, findSame } from "./bookmeta.js?v=81f2c737db";
 
 const $ = (s) => document.querySelector(s);
 let BOOKS = [], view = [], cur = null, dirty = false, busy = false;

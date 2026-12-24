@@ -1,8 +1,8 @@
 // 筆記面板：不用打開書，就能看、改、刪一本書的筆記，或點某一則直接跳到那個位置繼續讀
 // 介紹頁的「🔖 筆記」和「我的書 → 📒 筆記本」都用這個面板
-import { api } from "./data.js?v=adc707e68d";
-import { coverEl } from "./covers.js?v=adc707e68d";
-import { sfx } from "./sound.js?v=adc707e68d";
+import { api } from "./data.js?v=81f2c737db";
+import { coverEl } from "./covers.js?v=81f2c737db";
+import { sfx } from "./sound.js?v=81f2c737db";
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -125,7 +125,7 @@ export function notebookSection(books, { open }) {
     .sort((a, z) => z.last - a.last);
   const total = all.reduce((s, x) => s + x.notes.length, 0);
   const sec = h("section", { class: "shelf-section notebook" },
-    h("h3", { class: "sub-title" }, "📒 筆記本", all.length ? h("span", { class: "nb-sum" }, `${all.length} 本書 · ${total} 則筆記`) : null));
+    h("h3", { class: "sub-title alone" }, "📒 筆記本", all.length ? h("span", { class: "nb-sum" }, `${all.length} 本書 · ${total} 則筆記`) : null));
   if (!all.length) {
     sec.append(h("p", { class: "empty" }, "讀書時畫的線，還有在「🔖 筆記」寫下的想法，會整理在這裡。"));
     return sec;
