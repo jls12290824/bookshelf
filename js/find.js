@@ -5,8 +5,8 @@
 //   ready()         可以不給；不能搜尋時回傳原因
 //   text(第幾塊)    → { text, label(第幾個字) }，label 是要顯示的章名或頁碼
 //   go(第幾塊, { q, pre, f, flash })   跳到那句話；pre：前面幾個字，f：在這一塊的幾分之幾
-import { h, debounce, barBtn, loadScript } from "./reader-kit.js?v=0691344842";
-import { flat } from "./textfind.js?v=0691344842";
+import { h, debounce, barBtn, loadScript } from "./reader-kit.js?v=adc707e68d";
+import { flat } from "./textfind.js?v=adc707e68d";
 
 const MAX = 300; // 最多列幾處
 const OPENCC = "https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/dist/umd/cn2t.js";

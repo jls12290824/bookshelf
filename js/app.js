@@ -1,12 +1,13 @@
-import { api } from "./data.js?v=0691344842";
-import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=0691344842";
-import { CATEGORIES, catOf } from "./config.js?v=0691344842";
-import { coverEl } from "./covers.js?v=0691344842";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=0691344842";
-import { openReader } from "./reader.js?v=0691344842";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=0691344842";
-import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=0691344842";
-import { bookStrip, slip } from "./graph-ui.js?v=0691344842";
+import { api } from "./data.js?v=adc707e68d";
+import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=adc707e68d";
+import { CATEGORIES, catOf } from "./config.js?v=adc707e68d";
+import { coverEl } from "./covers.js?v=adc707e68d";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=adc707e68d";
+import { openReader } from "./reader.js?v=adc707e68d";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=adc707e68d";
+import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=adc707e68d";
+import { bookStrip, slip } from "./graph-ui.js?v=adc707e68d";
+import { isRead, readDay, setRead, isDone, thisYear, today, dayText, dayShort, dayLine, askDone } from "./finished.js?v=adc707e68d";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -27,16 +28,15 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let BOOKS = [], BY_ID = {}, SUBMAP = {};
 const seriesOf = (b) => BOOKS.filter((x) => x.series && x.series === b.series).sort((a, z) => (a.vol || 0) - (z.vol || 0));
 const myShelf = () => api.shelf.get();
-const isRead = (b) => myShelf().read[b.id] ?? b.read;
 
-function toast(msg) {
+function toast(msg, ms = 2600) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
   t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
-  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2600);
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
-// ── 書架上的一本書（套書會疊起來）
-function bookEl(b, { stack = 0, showTitle = false } = {}) {
+// ── 書架上的一本書（套書會疊起來）。day：讀過的勾勾旁邊寫上哪天讀完
+function bookEl(b, { stack = 0, showTitle = false, day = false } = {}) {
   const seed = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
   const tilt = ((seed % 7) - 3) * 0.55;
   const el = h("button", {
@@ -47,9 +47,9 @@ function bookEl(b, { stack = 0, showTitle = false } = {}) {
   }, coverEl(b, api.coverUrl(b)));
   if (stack) el.append(h("span", { class: "badge stack-badge" }, `全${stack}集`));
   if (b.audio) el.append(h("span", { class: "badge audio-badge", title: "小羊說書" }, "🎧"));
-  if (isRead(b)) el.append(h("span", { class: "badge read-badge", title: "讀過了" }, "✓"));
-  const p = api.progress.get(b.id);
-  if (p && p.pct > 0 && p.pct < 0.99) el.append(h("span", { class: "progress-line", style: `--p:${p.pct}` }));
+  const p = api.progress.get(b.id), when = readDay(b);
+  if (isRead(b)) el.append(h("span", { class: "badge read-badge", title: when ? dayText(when) : "讀過了" }, ["✓", day && dayShort(when)].filter(Boolean).join(" ")));
+  if (p && p.pct > 0 && p.pct < 0.99 && !isDone(b, p)) el.append(h("span", { class: "progress-line", style: `--p:${p.pct}` }));
   el.append(h("span", { class: "book-tip" }, b.series && stack ? b.series : b.title));
   if (showTitle) el.append(h("span", { class: "book-title" }, b.title));
   return el;
@@ -83,8 +83,9 @@ function drawPlank(svg) {
 }
 const plankRO = new ResizeObserver((entries) => entries.forEach((e) => drawPlank(e.target)));
 
-function shelf(list, { items = shelfItems(list), ...opts } = {}) {
-  const row = h("div", { class: "shelf-books" }, items.map(({ book, stack }) => bookEl(book, { stack, ...opts })));
+const shelf = (list, { items = shelfItems(list), ...opts } = {}) => onPlank(items.map(({ book, stack }) => bookEl(book, { stack, ...opts })));
+function onPlank(els) {
+  const row = h("div", { class: "shelf-books" }, els);
   const plank = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   plank.setAttribute("class", "plank"); plank.setAttribute("preserveAspectRatio", "none");
   plankRO.observe(plank);
@@ -122,7 +123,7 @@ function continueReading() {
   const prog = api.progress.all();
   const seen = new Set();
   return Object.entries(prog).map(([k, p]) => [k.split(":")[0], p])
-    .filter(([id, p]) => BY_ID[id] && p && p.pct > 0.005 && p.pct < 0.99)
+    .filter(([id, p]) => BY_ID[id] && p && p.pct > 0.005 && p.pct < 0.99 && !isDone(BY_ID[id], p))
     .sort((a, z) => z[1].at - a[1].at)
     .filter(([id]) => !seen.has(id) && seen.add(id)).slice(0, 8).map(([id]) => BY_ID[id]);
 }
@@ -258,7 +259,7 @@ function bookGrid(list) {
 
 // 關係圖譜和推薦要知道的：讀過、收藏、正在讀
 const shelfView = {
-  read: isRead, fav: (b) => !!myShelf().fav[b.id], busy: (b) => { const p = api.progress.get(b.id); return !!p && p.pct > .02 && p.pct < .98; },
+  read: isRead, fav: (b) => !!myShelf().fav[b.id], busy: (b) => { const p = api.progress.get(b.id); return !!p && p.pct > .02 && p.pct < .98 && !isDone(b, p); },
   setFav(b, on) { const s = myShelf(); s.fav[b.id] = on; api.shelf.set(s); window.dispatchEvent(new Event("shelf-changed")); },
 };
 // 關係圖譜：書跟書怎麼連在一起。從介紹頁過來時，直接找到那本書；程式比較大，打開這頁才載入
@@ -267,7 +268,7 @@ async function renderGraph(focus, start, again) {
   const v = $("#view"); v.innerHTML = "";
   v.append(sectionHead("🕸️", "關係圖譜", "#c9894b", "同標籤、同作者、書裡互相提到的書，都用線連起來"));
   const box = h("div", { class: "gr" }); v.append(box);
-  const { openGraph } = await import("./graph.js?v=0691344842");
+  const { openGraph } = await import("./graph.js?v=adc707e68d");
   if (!box.isConnected) return; // 還沒載入完就換頁了
   if (focus || start) history.replaceState(history.state, "", "#/g"); // 從哪本書進來只用一次：去別頁再返回，要停在離開時的地方
   openGraph(box, { books: BOOKS, shows: SHOWS, shelf: shelfView, focus: BY_ID[focus] ? focus : null, start, again, open: (id) => openDetail(id, null),
@@ -331,8 +332,8 @@ function renderMe() {
   const v = $("#view"); v.innerHTML = "";
   const s = myShelf(), cont = continueReading();
   const fav = BOOKS.filter((b) => s.fav[b.id]);
-  const read = BOOKS.filter((b) => isRead(b));
-  v.append(sectionHead("🔖", "我的書", "#c9894b", `讀過 ${read.length} 本 · 收藏 ${fav.length} 本`));
+  const read = BOOKS.filter((b) => isRead(b)), now = thisYear(read);
+  v.append(sectionHead("🔖", "我的書", "#c9894b", `${now ? `今年讀完 ${now} 本 · ` : ""}讀過 ${read.length} 本 · 收藏 ${fav.length} 本`));
   const u = api.user();
   if (api.isGuest()) v.append(h("p", { class: "me-user" }, "👀 目前以訪客身分瀏覽（閱讀進度只記在這台裝置）",
     h("button", { class: "btn small", onclick: () => api.signIn() }, "用 Google 帳號登入")));
@@ -348,14 +349,26 @@ function renderMe() {
     list.length ? shelf(list) : h("p", { class: "empty" }, empty));
   v.append(...[block("📖 正在讀", cont, "還沒有讀到一半的書。"), nextReads(),
     block("❤️ 我的收藏", fav, "在書的介紹頁按「收藏」，就會放到這裡。"),
-    block("✓ 讀過了", read, "讀完的書會出現在這裡。"),
+    read.length ? h("section", { class: "shelf-section" }, h("h3", { class: "sub-title" }, "✓ 讀過了"), readShelves(read)) : block("✓ 讀過了", [], "讀完的書會出現在這裡。"),
     notebookSection(BOOKS, { open: (book, at) => {
       const before = JSON.stringify(api.notes.get(book.id));
       openNotebook(book, { focusAt: at,
         onJump: (where) => openReader(book, { mode: "book", jump: where }),
-        onClose: () => { if (JSON.stringify(api.notes.get(book.id)) !== before && !document.querySelector(".reader")) route(true); } });
+        onClose: () => { if ((stale || JSON.stringify(api.notes.get(book.id)) !== before) && !document.querySelector(".reader")) route(true); } });
     } })].filter(Boolean));
 }
+
+// 讀過的書：依讀完的年份，一年一排；沒有記日期的排最後
+function readShelves(read) {
+  const by = new Map();
+  for (const b of read) { const y = readDay(b).slice(0, 4); by.set(y, [...(by.get(y) || []), b]); }
+  return [...by.keys()].sort().reverse().map((y) => {
+    const list = by.get(y).sort((a, z) => readDay(z).localeCompare(readDay(a)));
+    return h("div", { class: "read-year" }, h("h4", {}, y ? `${y} 年` : "沒有記日期", h("span", {}, y ? `讀完 ${list.length} 本` : `${list.length} 本，點開書可以補上日期`)),
+      shelf([], { items: list.map((book) => ({ book, stack: 0 })), day: true }));
+  });
+}
+const cheer = () => toast(`🎉 記下來了，今年讀完的第 ${thisYear(BOOKS)} 本！`, 3600);
 
 // ── 書籍詳細頁（從書架飛出、翻開）
 let detailOpen = null;
@@ -372,9 +385,11 @@ function openDetail(id, fromEl) {
   const favBtn = h("button", { class: "btn ghost", onclick: () => {
     const on = !shelfView.fav(b); shelfView.setFav(b, on); sfx.pop();
     favBtn.textContent = on ? "❤️ 已收藏" : "🤍 收藏"; } }, s.fav[b.id] ? "❤️ 已收藏" : "🤍 收藏");
+  const when = dayLine(b); let kept = "";
   const readBtn = h("button", { class: "btn ghost", onclick: () => {
-    const sh = myShelf(); sh.read[b.id] = !isRead(b); api.shelf.set(sh); sfx.pencil(); window.dispatchEvent(new Event("shelf-changed"));
-    readBtn.textContent = sh.read[b.id] ? "✓ 讀過了" : "標記讀過"; const old = page.querySelector(".rel-box"); if (old) old.replaceWith(relatedBox(b)); } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
+    const on = !isRead(b), back = kept; kept = on ? "" : readDay(b); // 不小心按掉了，再按一次，原本的日期還在
+    setRead(b, on && (back || today())); sfx.pencil(); if (on && !back) cheer();
+    readBtn.textContent = on ? "✓ 讀過了" : "標記讀過"; when.show(); const old = page.querySelector(".rel-box"); if (old) old.replaceWith(relatedBox(b)); } }, isRead(b) ? "✓ 讀過了" : "標記讀過");
   const noteLabel = () => { const n = noteCount(b.id); return n ? `🔖 筆記（${n}）` : "🔖 筆記"; };
   const noteBtn = h("button", { class: "btn ghost", title: "看這本書的筆記", onclick: () => openNotebook(b, {
     onJump: (where) => { closeDetail(); openReader(b, { mode: "book", jump: where }); },
@@ -415,6 +430,7 @@ function openDetail(id, fromEl) {
       b.audio ? h("button", { class: "btn primary alt", onclick: () => { closeDetail(); openReader(b, { mode: "audio" }); } }, "🎧 聆聽小羊說書") : null,
       favBtn, readBtn, b.format === "AUDIO" ? null : noteBtn,
       h("button", { class: "btn ghost", title: "看這本書跟哪些書有關", onclick: () => toGraph(b.id) }, "🕸️ 關係圖譜"), dlBtn),
+    when.el,
     vols.length > 1 ? h("div", { class: "vols" },
       h("div", { class: "vols-title" }, `${b.series}・共 ${vols.length} 集`),
       h("div", { class: "vols-row" }, vols.map((x) => h("button", {
@@ -455,6 +471,7 @@ function closeDetail(instant) {
   const { modal } = detailOpen; detailOpen = null;
   document.body.classList.remove("noscroll");
   history.replaceState(history.state, "", hashPath());
+  if (stale && instant !== true) route(true); // 介紹頁開著的時候資料變了：現在才重畫後面的書架
   if (instant || reduceMotion) { modal.remove(); return; }
   sfx.close();
   const a = modal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "forwards" });
@@ -463,8 +480,10 @@ function closeDetail(instant) {
 }
 
 // ── 路由
+let stale = false; // 畫面上的東西舊了，等介紹頁、閱讀器關掉再重畫
+const rows = () => [...document.querySelectorAll("#view .shelf-books, #view .rel-row")];
 function route(keepScroll) {
-  const y = window.scrollY;
+  const y = window.scrollY, xs = keepScroll === true ? rows().map((e) => e.scrollLeft) : []; stale = false; shownAs = userKey();
   const [path, query] = location.hash.slice(1).split("?");
   const parts = (path || "/").split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "c" && parts[1]) renderCategory(parts[1]);
@@ -474,7 +493,10 @@ function route(keepScroll) {
   else if (parts[0] === "g") { const q = new URLSearchParams(keepScroll === true ? "" : query || ""); renderGraph(q.get("f"), q.get("play"), keepScroll === true); }
   else if (parts[0] === "t" && parts[1]) renderTag(parts[1]);
   else renderHome();
-  if (keepScroll === true) window.scrollTo({ top: y, behavior: "instant" });
+  if (keepScroll === true) {
+    window.scrollTo({ top: y, behavior: "instant" });
+    const now = rows(); if (now.length === xs.length) now.forEach((e, k) => { if (xs[k]) e.scrollTo({ left: xs[k], behavior: "instant" }); }); // 每一排左右捲到哪裡也留著
+  }
   else if (!/(^|&)b=/.test(query || "")) window.scrollTo({ top: 0, behavior: "instant" });
   const bid = new URLSearchParams(query || "").get("b");
   if (bid && BY_ID[bid] && !detailOpen) openDetail(bid, null);
@@ -552,30 +574,66 @@ function setupTools() {
 }
 
 let interacted = false;
-async function init() {
-  setupTools();
-  try {
-    await api.ready();
-    BOOKS = await api.listBooks();
-    SUBMAP = await api.listSubs().catch(() => ({}));
-    loadMusic().then(() => { // 上次選的是純音樂、而且已經點過畫面：清單到了就接著播
-      const amb = api.prefs.get("ambient", "off");
-      if (amb.startsWith("music:") && interacted) setAmbient(amb);
-    });
-  } catch (e) {
-    $("#view").append(h("p", { class: "empty" }, "書目載入失敗：" + e.message));
-    return;
-  }
-  BOOKS.forEach((b) => (BY_ID[b.id] = b));
+// 閱讀器、介紹頁、筆記開著時先不打擾，關掉再重畫
+const busyNow = () => document.querySelector(".reader, .modal, .nb-modal");
+const redraw = () => { if (busyNow()) stale = true; else route(true); };
+
+/** 書目擺上書架。第一次才開始聽換頁、關書這些事 */
+let begun = false;
+async function putBooks(list) {
+  BOOKS = list; BY_ID = Object.fromEntries(list.map((b) => [b.id, b])); SUBMAP = await api.listSubs().catch(() => ({}));
+  loadMusic().then(() => { // 上次選的是純音樂、而且已經點過畫面：清單到了就接著播
+    const amb = api.prefs.get("ambient", "off");
+    if (amb.startsWith("music:") && interacted && !nowPlaying()) setAmbient(amb);
+  });
+  if (begun) return redraw();
+  route(); begun = true;
   window.addEventListener("hashchange", (e) => {
     if (/#\/g\?b=/.test(e.oldURL) && hashPath() === "#/g") return; // 圖譜上的介紹頁用返回鍵關掉：後面的圖還在，不用重畫
     route();
   });
-  window.addEventListener("reader-closed", () => route(true));
-  route();
-  // 登入的人：拿雲端的筆記、進度、讀過／收藏；有新的就重畫（閱讀器或介紹頁開著時不打擾）
-  const quiet = () => document.querySelector(".reader, .modal, .nb-modal");
-  api.sync.onChange(() => { if (!quiet()) route(true); });
-  if (api.sync.enabled()) api.sync.pull().catch((e) => console.warn("同步失敗", e));
+  window.addEventListener("reader-closed", ({ detail: { id, moved } }) => { route(true); if (moved && BY_ID[id]) askDone(BY_ID[id], () => { sfx.pencil(); cheer(); route(true); }); });
+  window.addEventListener("shelf-changed", () => { if (detailOpen && hashPath() !== "#/g") stale = true; }); // 圖譜自己會更新
+  api.sync.onChange(redraw); // 別台裝置的筆記、進度、讀過／收藏同步過來了
+}
+
+// 第一次打開，還沒有書目：先放空的書架，讓人知道正在準備
+function waiting() {
+  const ghosts = () => onPlank(Array.from({ length: 10 }, (_, i) => h("div", { class: "book", style: `--tilt:${((i * 5) % 7 - 3) * .5}deg` }, h("div", { class: "cover is-loading" }))));
+  $("#view").replaceChildren(h("div", { class: "wait", role: "status" }, "🐑 小羊正在把書擺上書架，第一次打開會久一點…"), h("div", { "aria-hidden": "true" }, ghosts(), ghosts()));
+}
+
+/** 拿最新的書目；有新書就說一聲 */
+let listAt = 0;
+async function refresh() {
+  const was = begun && new Set(BOOKS.map((b) => b.id)), list = await api.listBooks();
+  listAt = Date.now();
+  if (list !== BOOKS || !begun) await putBooks(list); else checkUser();
+  const more = was ? list.filter((b) => !was.has(b.id)) : [];
+  if (more.length && !busyNow()) toast(more.length > 1 ? `🆕 書櫃多了 ${more.length} 本新書，像是《${more[more.length - 1].title}》` : `🆕 新書上架：《${more[0].title}》`, 5000);
+}
+// 畫面是用誰的身分畫的；登入後換了人就重畫
+let shownAs = "";
+const userKey = () => (api.user() || {}).email || "";
+const checkUser = () => { if (begun && shownAs !== userKey()) redraw(); };
+
+async function init() {
+  setupTools();
+  // 先擺出上次的書目，不用等；新的在背景拿，有變動再換上去
+  try { const last = api.lastBooks(); if (last) await putBooks(last); } catch (e) { console.warn("上次的書目不能用", e); begun = false; }
+  if (!begun) waiting();
+  try {
+    await api.ready(true); checkUser();
+    api.sync.start(); // 登入的人：同步筆記、進度、讀過／收藏
+    await refresh();
+  } catch (e) {
+    console.warn(e);
+    if (begun) toast("現在連不到書櫃，先看上次的書目", 5000);
+    else $("#view").replaceChildren(h("p", { class: "empty" }, "書目載入失敗：" + e.message + " ", h("button", { class: "btn small", onclick: () => location.reload() }, "再試一次")));
+  }
+  // 放了一陣子再回來：順便看看有沒有新書
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - listAt > 10 * 60e3 && api.online()) { listAt = Date.now(); refresh().catch(() => {}); }
+  });
 }
 init();

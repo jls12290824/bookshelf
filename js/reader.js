@@ -1,12 +1,12 @@
 // 沉浸式閱讀器：外框和工具列、EPUB（epub.js）、小羊說書（音檔＋文稿）；PDF 在 pdfview.js
-import { api } from "./data.js?v=0691344842";
-import { sfx, holdMusic } from "./sound.js?v=0691344842";
-import { exportMd, spotOf } from "./notes.js?v=0691344842";
-import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=0691344842";
-import { pdfReader } from "./pdfview.js?v=0691344842";
-import { markTools } from "./marks.js?v=0691344842";
-import { findTools } from "./find.js?v=0691344842";
-import { plainText, lineTop } from "./textfind.js?v=0691344842";
+import { api } from "./data.js?v=adc707e68d";
+import { sfx, holdMusic } from "./sound.js?v=adc707e68d";
+import { exportMd, spotOf } from "./notes.js?v=adc707e68d";
+import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=adc707e68d";
+import { pdfReader } from "./pdfview.js?v=adc707e68d";
+import { markTools } from "./marks.js?v=adc707e68d";
+import { findTools } from "./find.js?v=adc707e68d";
+import { plainText, lineTop } from "./textfind.js?v=adc707e68d";
 
 let current = null;
 
@@ -55,7 +55,9 @@ export async function openReader(book, { mode = "book", jump = null, find = null
   ctl.setWhere = setWhere;
   // 從關係圖譜過來翻一下那一段，不算讀到那裡；接著往下讀了好幾頁，才開始記進度
   let peeks = find ? 8 : 0; ctl.peek = !!find;
-  ctl.save = (v) => { if (peeks > 0 && --peeks) return; api.progress.set(book.id, v); };
+  ctl.save = (v) => { if (peeks > 0 && --peeks) return; ctl.moved = true; api.progress.set(book.id, v); };
+  /** 上次讀到哪裡。剛打開書櫃就開書的話，先等別台裝置的進度同步過來；書檔下載的時候就在等了，通常不用多等 */
+  ctl.saved = async () => { await api.sync.settled(8000); if (ctl.closed) throw new Error("還沒打開就關掉了"); return (ctl.was = api.progress.get(book.id)); };
   ctl.onLoad = (p) => { loadMsg.textContent = "正在把書從書架上拿下來… " + Math.round(p * 100) + "%"; };
 
   // ── 這章還要讀多久：照這台裝置上最近讀的速度估，一開始先用每分鐘 400 字
@@ -108,31 +110,31 @@ export async function openReader(book, { mode = "book", jump = null, find = null
 
   function close() {
     if (!current) return;
-    current = null;
+    current = null; ctl.closed = true;
     document.removeEventListener("keydown", onKey);
     ctl.release && ctl.release();
     ctl.cleanup.forEach((f) => { try { f(); } catch {} });
     sfx.close();
     const a = root.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(.98)" }], { duration: 200, fill: "forwards" });
-    a.onfinish = () => { root.remove(); if (!current) document.body.classList.remove("noscroll"); window.dispatchEvent(new Event("reader-closed")); };
+    a.onfinish = () => { root.remove(); if (!current) document.body.classList.remove("noscroll"); window.dispatchEvent(new CustomEvent("reader-closed", { detail: { id: book.id, moved: !!ctl.moved } })); };
   }
   current = { close };
 
   try {
     if (mode === "audio") await audioReader(ctl);
     else {
-      const read = api.progress.get(book.id);
       markTools(ctl);
       if (/\.pdf$/i.test(book.file)) await pdfReader(ctl, showSide);
       else if (/\.epub$/i.test(book.file)) await epubReader(ctl);
       findTools(ctl, showSide); addNotesTools(ctl); bar.append(aaBtn);
-      if (jump) { if (read) ctl.leave(); ctl.goto(jump); } // 從筆記面板點進來：跳到那則筆記的位置
+      if (jump) { if (ctl.was) ctl.leave(); ctl.goto(jump); } // 從筆記面板點進來：跳到那則筆記的位置
       else if (find) { // 從關係圖譜點進來：翻到提到另一本書的那一段；掃描的書沒有字可以找，直接翻到那一頁
-        ctl.fresh = !read;
+        ctl.fresh = !ctl.was;
         if (typeof find.at === "number") { ctl.leave(); ctl.goto({ page: find.at }); ctl.hint(find.say); } else ctl.findFirst(find.at, find.say);
       }
     }
   } catch (e) {
+    if (ctl.closed) return;
     console.error(e);
     body.innerHTML = "";
     body.append(h("div", { class: "r-loading" }, "😢 這本書打不開：" + e.message));
@@ -221,7 +223,7 @@ async function epubReader(ctl) {
     ctl.marks.clear(); ctl.marks.add(contents.sectionIndex, doc.body);
   });
   applyStyle();
-  const saved = api.progress.get(ctl.book.id);
+  const saved = await ctl.saved();
   const box = () => stage.querySelector(".epub-container"), pageDoc = () => (rendition.getContents()[0] || {}).document;
   const frameTop = () => { const w = pageDoc() && pageDoc().defaultView, f = w && w.frameElement; return f ? f.getBoundingClientRect().top : null; }; // 換章、關書的瞬間沒有書頁
   // 字體是慢慢載入的，載入時整章會重排：把畫面最上面那個字拉住一下，不然會跳到別段

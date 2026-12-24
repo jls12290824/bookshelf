@@ -1,7 +1,7 @@
 // 關係圖譜的小零件：圖譜頁、書的介紹頁、我的書都會用到
-import { api } from "./data.js?v=0691344842";
-import { coverEl } from "./covers.js?v=0691344842";
-import { h, isTouch } from "./reader-kit.js?v=0691344842";
+import { api } from "./data.js?v=adc707e68d";
+import { coverEl } from "./covers.js?v=adc707e68d";
+import { h, isTouch } from "./reader-kit.js?v=adc707e68d";
 
 /** 小紙條：標籤是黃的、作者是藍的，跟圖上的樣子一樣 */
 export const slip = (kind, text) => h("span", { class: "gr-slip " + kind }, (kind === "author" ? "✎ " : "") + text);

@@ -108,6 +108,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sec-more { margin-left: auto; font-size: 15px; text-decoration: none; color: var(--rust); }
 .sec-more:hover { text-decoration: underline wavy; }
 .sub-title { font-family: var(--font-hand); font-weight: normal; font-size: 21px; margin: 18px 0 0; }
+.read-year { margin-top: 14px; }
+.read-year h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 -18px; font-family: var(--font-hand); font-weight: normal; font-size: 19px; }
+.read-year h4 span { font-family: var(--font-body); font-size: 14px; color: var(--ink-2); }
+.wait { margin: 26px 0 -6px; font-family: var(--font-hand); font-size: 22px; color: var(--ink-2); }
 
 /* ── 全部書籍（格子） */
 .all-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 30px 22px; margin-top: 22px; }
@@ -137,7 +141,7 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .shelf-books {
   /* 上方留 58px：書被指到時會往上浮，書名小紙條在書的上面，橫向捲動的容器會把超出的部分切掉 */
   display: flex; align-items: flex-end; gap: clamp(14px, 2vw, 26px); padding: 58px 18px 0; min-height: calc(var(--book-h) + 64px);
-  overflow-x: auto; overflow-y: visible; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #d6bf9f transparent;
+  overflow-x: auto; overflow-y: hidden; /* 書微微傾斜會超出兩三像素，不要因此冒出直的捲軸 */ scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #d6bf9f transparent;
 }
 .plank { display: block; width: 100%; height: 30px; margin-top: -6px; position: relative; z-index: 1; }
 .book {
@@ -173,6 +177,7 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .audio-badge { left: -8px; top: -8px; font-size: 14px; padding: 4px 5px; transform: rotate(-8deg); }
 .read-badge { right: -6px; bottom: 10px; background: var(--olive); color: #fff; border-color: #4f5c32; }
 .progress-line { position: absolute; left: 4px; right: 4px; bottom: -7px; height: 4px; border-radius: 3px; background: rgba(63, 51, 40, .15); }
+.shelf-books .progress-line { bottom: 11px; left: 8px; right: 8px; height: 5px; background: rgba(255, 252, 244, .85); box-shadow: 0 0 0 1px rgba(63, 51, 40, .25); } /* 書架上的書貼著木板，進度畫在封面裡才看得到 */
 .progress-line::after { content: ""; position: absolute; inset: 0; right: calc((1 - var(--p)) * 100%); background: var(--caramel); border-radius: 3px; }
 .book-tip {
   position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translate(-50%, 6px) rotate(-2deg); opacity: 0; pointer-events: none;
@@ -245,6 +250,16 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 .btn.primary { background: var(--caramel); color: #fff; font-weight: 700; }
 .btn.primary.alt { background: var(--olive); }
 .btn.small { padding: 4px 12px; font-size: 14px; }
+.btn:disabled { opacity: .6; cursor: default; transform: none; box-shadow: none; }
+/* 哪天讀完的 */
+.day-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; font-size: 15px; color: var(--ink-2); }
+.day-link { border: 0; background: none; padding: 4px 2px; font: inherit; color: var(--rust); cursor: pointer; }
+.day-link:hover { text-decoration: underline wavy; }
+.day-line select { font: inherit; font-size: 16px; padding: 4px 8px; background: var(--paper-2); color: var(--ink); border: 2px solid var(--line); border-radius: var(--sketch-2); }
+.day-line select:disabled { opacity: .45; }
+.ask-done { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 45; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px;
+  width: max-content; max-width: min(560px, calc(100vw - 28px)); padding: 12px 20px 14px; background: var(--paper-2); border: 2.2px solid var(--line); border-radius: var(--sketch); box-shadow: 0 16px 40px -14px rgba(40, 25, 10, .6); animation: toast .35s cubic-bezier(.3, 1.6, .5, 1); }
+.ask-done p { margin: 0; font-family: var(--font-hand); font-size: 19px; line-height: 1.5; text-align: center; }
 .detail-close {
   position: absolute; top: -14px; right: -14px; width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--line);
   background: var(--paper-2); font-size: 16px; transition: transform .2s;
@@ -545,7 +560,8 @@ a.tag:hover, a.tag:focus-visible { background: #f6cf85; }
 /* ── 登入卡片（Google 版） */
 .gate { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 20px;
   background: radial-gradient(circle at 30% 20%, #fbf3e4, #ead9bd); animation: gateIn .4s ease; }
-.gate.bye { opacity: 0; transition: opacity .4s; }
+.gate.soft { background: rgba(246, 238, 223, .72); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); } /* 後面已經有書架 */
+.gate.bye { opacity: 0; transition: opacity .4s; pointer-events: none; }
 .gate-card { width: min(380px, 100%); text-align: center; padding: 30px 26px 22px; background: var(--paper-2);
   border: 2.4px solid var(--line); border-radius: var(--sketch); box-shadow: var(--shadow); }
 .gate-logo img { width: 110px; height: 110px; display: block; margin: 0 auto; animation: breathe 3s ease-in-out infinite; }

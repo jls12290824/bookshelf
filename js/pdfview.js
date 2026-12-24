@@ -1,11 +1,11 @@
 // PDF 閱讀，有兩種看法，隨時可以切換，會停在同一頁：
 //   原頁＝照原本的版面（可以裁掉白邊；夜讀時頁面真的變深色）
 //   文字＝把字抽出來重新排版，像 EPUB 一樣能調字級、字體、底色
-import { api } from "./data.js?v=0691344842";
-import { sfx } from "./sound.js?v=0691344842";
-import { h, debounce, need, needFonts, PDFJS, PDFJS_DATA, FONTS, THEMES, LEAD, sideOf, isTouch, isPhone, barBtn, row, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=0691344842";
-import { TEXT_VER, inspectPdf, readLines, composePage } from "./pdftext.js?v=0691344842";
-import { lineTop } from "./textfind.js?v=0691344842";
+import { api } from "./data.js?v=adc707e68d";
+import { sfx } from "./sound.js?v=adc707e68d";
+import { h, debounce, need, needFonts, PDFJS, PDFJS_DATA, FONTS, THEMES, LEAD, sideOf, isTouch, isPhone, barBtn, row, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=adc707e68d";
+import { TEXT_VER, inspectPdf, readLines, composePage } from "./pdftext.js?v=adc707e68d";
+import { lineTop } from "./textfind.js?v=adc707e68d";
 
 const WHY = {
   scan: "這本是掃描檔，沒有文字可以重新排版",
@@ -25,7 +25,7 @@ export async function pdfReader(ctl, showSide) {
   let closed = false, dirty = false; // dirty：位置動過、還沒記下來
   ctl.cleanup.push(() => { if (dirty) store(); closed = true; view && view.destroy(); task.destroy(); });
   const doc = await task.promise, n = doc.numPages;
-  const saved = api.progress.get(id) || {};
+  const saved = (await ctl.saved()) || {};
   const at = { page: clamp(saved.page || 1, 1, n), off: saved.off || 0 }; // 讀到第幾頁、畫面上緣在那一頁的幾分之幾
 
   // ── 兩種看法共用的東西

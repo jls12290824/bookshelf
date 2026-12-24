@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=0691344842";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=0691344842";
+import { CONFIG } from "./config.js?v=adc707e68d";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=adc707e68d";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -28,6 +28,7 @@ const store = {
 const local = {
   async ready() { return null; },
   user: () => null,
+  whoami: async () => "",
   async listBooks() {
     const r = await fetch("/api/books");
     if (!r.ok) throw new Error("讀取書目失敗");
@@ -91,7 +92,7 @@ const gdrive = (() => {
   const G = CONFIG.google;
   const DRIVE = "https://www.googleapis.com/drive/v3/files/";
   const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.readonly";
-  let tok = store.get("gtoken", null); // { t, exp, hint }
+  let tok = store.get("gtoken", null); // { t, exp, hint, who }。who：確認過這次登入的是誰；重新登入就要再確認一次
   let musicList = null, subsMap = null;
   let guest = store.get("guest", false); // 訪客：不登入，用 API 金鑰讀「知道連結的人可檢視」的書檔
   const GUEST = { email: "", name: "訪客", role: "訪客" };
@@ -99,13 +100,15 @@ const gdrive = (() => {
   const ids = new Map(); // 書目裡的路徑 → 雲端硬碟檔案 ID
   const valid = (min = 2) => !!(tok && tok.t && tok.exp - Date.now() > min * 60e3);
 
-  const loadGis = () => new Promise((ok, no) => {
-    if (window.google && window.google.accounts && window.google.accounts.oauth2) return ok();
+  const hasGis = () => !!(window.google && window.google.accounts && window.google.accounts.oauth2);
+  let gis = null;
+  const loadGis = () => (gis ||= new Promise((ok, no) => {
+    if (hasGis()) return ok();
     const s = document.createElement("script");
     s.src = "https://accounts.google.com/gsi/client"; s.onload = ok;
-    s.onerror = () => no(new Error("連不到 Google 登入服務，請檢查網路"));
+    s.onerror = () => { gis = null; s.remove(); no(new Error("連不到 Google 登入服務，請檢查網路")); };
     document.head.append(s);
-  });
+  }));
 
   // 要在使用者「點一下」的當下呼叫，瀏覽器才會讓登入視窗跳出來
   const requestToken = (prompt) => new Promise((ok, no) => {
@@ -129,7 +132,7 @@ const gdrive = (() => {
     if (gating) return gating;
     gating = new Promise((resolve) => {
       const el = document.createElement("div");
-      el.className = "gate";
+      el.className = "gate" + (last ? " soft" : ""); // 書架已經擺出來了：半透明，看得到後面的書
       el.innerHTML = `<div class="gate-card"><div class="gate-logo"></div><h1>小羊的書櫃</h1>
         <p class="gate-text"></p><button class="btn primary gate-btn"></button>
         <button class="btn ghost gate-guest">以訪客身分進入</button>
@@ -140,15 +143,20 @@ const gdrive = (() => {
       el.querySelector(".gate-text").textContent = text;
       const btn = el.querySelector(".gate-btn"), err = el.querySelector(".gate-err"), gbtn = el.querySelector(".gate-guest");
       if (!allowGuest || !G.apiKey) { gbtn.remove(); el.querySelector(".gate-note").remove(); }
-      const done = (how) => { el.classList.add("bye"); setTimeout(() => el.remove(), 400); gating = null; resolve(how); };
+      const behind = [...document.body.children].filter((x) => !x.inert); behind.forEach((x) => (x.inert = true)); // 卡片開著時，後面的書架先不能按
+      const done = (how) => { behind.forEach((x) => (x.inert = false)); el.classList.add("bye"); setTimeout(() => el.remove(), 400); gating = null; resolve(how); };
       btn.textContent = label;
+      // 登入視窗要在按下去的當下打開，所以 Google 的登入程式要先載好，按鈕才能按
+      const prepare = () => { btn.disabled = true; return loadGis().catch((e) => (err.textContent = e.message)).finally(() => (btn.disabled = false)); };
       btn.onclick = async () => {
-        btn.disabled = true; err.textContent = "";
+        err.textContent = "";
+        if (!hasGis()) return prepare(); // 剛才沒載到：再載一次
+        btn.disabled = true;
         try { await requestToken(prompt); done("login"); }
         catch (e) { err.textContent = e.message; btn.disabled = false; }
       };
       gbtn.onclick = () => done("guest");
-      document.body.append(el);
+      document.body.append(el); prepare();
     });
     return gating;
   }
@@ -163,8 +171,17 @@ const gdrive = (() => {
     me = GUEST;
   }
 
-  async function call(action, extra = {}, retry = true) {
+  /** 這次登入的是誰（email）；訪客是空字串 */
+  async function whoami() {
+    if (!guest && !(tok && tok.who)) await ask("me");
+    return guest ? "" : tok.who;
+  }
+
+  async function call(action, extra = {}, retry = true, who = tok && tok.who) {
     if (!guest && !valid(1)) await relogin();
+    // 重新登入時可能換了人：個人資料要確認是同一個人，才不會存到別人那裡
+    if (!guest && action.startsWith("user") && (await whoami()) !== who) throw new Error("換了另一個帳號登入");
+    const used = tok;
     const r = await fetch(G.gasUrl, {
       method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, // text/plain：不觸發 CORS 預檢
       body: JSON.stringify({ action, token: guest ? "" : tok.t, ...extra }),
@@ -172,22 +189,56 @@ const gdrive = (() => {
     if (!r.ok) throw new Error("連不到書櫃後端（" + r.status + "）");
     const j = await r.json();
     if (j.error) {
-      if (j.error === "auth" && retry && !guest) { tok.exp = 0; await relogin(); return call(action, extra, false); }
+      if (j.error === "auth" && retry && !guest) { tok.exp = 0; await relogin(); return call(action, extra, false, who); }
       const e = new Error(j.message); e.code = j.error; throw e;
     }
+    if (j.user && !guest && tok === used) { me = j.user; tok.hint = tok.who = me.email; store.set("gtoken", tok); } // 後端說了這次登入的是誰
     return j;
   }
+  // 跟後端拿資料；不在名單上的帳號可以換一個，或改用訪客
+  async function ask(action) {
+    for (;;) {
+      const used = tok;
+      try { return await call(action); }
+      catch (e) {
+        if (e.code !== "denied" || guest) throw e;
+        if (tok !== used) continue; // 另一個請求已經請他換過帳號了
+        tok = null; store.set("gtoken", null);
+        if ((await gate(e.message, "換一個帳號登入", "select_account")) === "guest") becomeGuest();
+      }
+    }
+  }
 
-  // 讀雲端硬碟的檔案。silent：不跳登入卡片（封面用，失敗就畫手繪封面）
-  async function driveGet(id, { headers = {}, query = "alt=media", silent = false, signal } = {}) {
+  // ── 上次的書目存在這台裝置：打開書櫃先擺出來，同時在背景拿新的
+  const LAST = "lastbooks";
+  let last = null; // 畫面上那份：{ sig, books }
+  const sigOf = (r) => JSON.stringify([r.books, r.music, r.subs]);
+  const slim = ({ note, ...b }) => b; // 備註只給後台看，不用存
+  const keepLast = (r) => { try { localStorage.setItem(LAST, JSON.stringify(r)); } catch {} }; // 空間不夠就算了，下次照舊等後端
+  function unpack({ books, music, subs }) { // 檔案 ID 另外收好
+    musicList = music || []; subsMap = subs || {}; ids.clear();
+    return books.map(({ ids: m = {}, ...b }) => {
+      [[b.file, m.file], [b.audio, m.audio], [b.transcript, m.transcript], [b.cover, m.cover]].forEach(([p, id]) => p && id && ids.set(p, id));
+      return b;
+    });
+  }
+  function patchLast(change) { // 後台改了東西：存著的那份也跟著改，回到書櫃馬上就是新的
+    const r = store.get(LAST, null); if (!r) return;
+    change(r); keepLast(r);
+  }
+  const patchBook = (book) => book && patchLast((r) => { r.books = r.books.map((b) => (b.id === book.id ? slim(book) : b)); });
+
+  // 讀雲端硬碟的檔案。silent：不跳登入卡片；cover：封面，登入過期也讀得到，還是失敗就畫手繪封面
+  async function driveGet(id, { headers = {}, query = "alt=media", silent = false, cover = false, signal } = {}) {
     if (!id) throw new Error("在雲端硬碟找不到這個檔案");
     for (let i = 0; i < 2; i++) {
-      if (!guest && !valid(1)) { if (silent) throw new Error("not signed in"); await relogin(); }
+      if (!guest && !cover && !valid(1)) { if (silent) throw new Error("not signed in"); await relogin(); }
       // 家人用自己的登入權限讀；訪客用 API 金鑰讀（書檔已設成「知道連結的人可檢視」，不帶登入資訊也不會觸發預檢）
-      const q = guest ? query + "&key=" + encodeURIComponent(G.apiKey) : query;
-      const auth = guest ? {} : { Authorization: "Bearer " + tok.t };
+      const open = guest || !valid(1);
+      const q = open ? query + "&key=" + encodeURIComponent(G.apiKey) : query;
+      const auth = open ? {} : { Authorization: "Bearer " + tok.t };
       const r = await fetch(DRIVE + encodeURIComponent(id) + "?" + q, { headers: { ...headers, ...auth }, signal });
-      if (r.status === 401 && !guest) { tok.exp = 0; if (silent) throw new Error("expired"); continue; }
+      if (r.status === 401 && !open) { tok.exp = 0; if (silent && !cover) throw new Error("expired"); continue; }
       if (r.status === 403 || r.status === 404) throw Object.assign(new Error(guest
         ? "這本書還沒開放給訪客（請小羊在 Apps Script 執行 syncFileIds）"
         : "沒有讀取這個檔案的權限，請小羊把書櫃資料夾分享給你"), { denied: true });
@@ -219,64 +270,61 @@ const gdrive = (() => {
     return buf;
   }
 
-  // 封面：看到才下載，下載過的存在瀏覽器快取
-  const coverMem = new Map();
+  // 封面：看到才下載，下載過的存在瀏覽器快取。coverReady：這次已經讀好的，重畫時直接用，畫面才不會閃
+  const coverMem = new Map(), coverReady = new Map();
   const coverBlobUrl = (id) => {
     if (!coverMem.has(id)) coverMem.set(id, (async () => {
       const key = location.origin + "/__covers/" + id;
       const cache = "caches" in window ? await caches.open("covers-v1") : null;
       let res = cache && (await cache.match(key));
       if (!res) {
-        const blob = await (await driveGet(id, { silent: true })).blob();
+        const blob = await (await driveGet(id, { silent: true, cover: true })).blob();
         if (cache) cache.put(key, new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } })).catch(() => {});
         return URL.createObjectURL(blob);
       }
       return URL.createObjectURL(await res.blob());
-    })().catch(() => { coverMem.delete(id); return ""; }));
+    })().then((url) => { coverReady.set(id, url); return url; }).catch(() => { coverMem.delete(id); return ""; }));
     return coverMem.get(id);
   };
 
   return {
-    async ready() {
+    /** 需要登入就請他登入。quick：不等後端確認是誰，拿書目和同步的時候會一起確認 */
+    async ready(quick) {
       if (!G.clientId || !G.gasUrl) throw new Error("還沒設定 Google 用戶端 ID 或 Apps Script 網址（js/config.js）");
-      await loadGis();
       if (guest) return (me = GUEST); // 上次選了訪客，直接進來
+      loadGis().catch(() => {}); // 先載好，要登入時才不用等
       if (!valid(5)) {
         const how = await gate(tok ? "好久不見！點一下就能繼續看書。" : "歡迎來到小羊的書櫃！", "用 Google 帳號登入");
         if (how === "guest") { becomeGuest(); return me; }
       }
-      for (;;) {
-        try { me = (await call("me")).user; break; }
-        catch (e) {
-          if (e.code !== "denied") throw e;
-          tok = null; store.set("gtoken", null);
-          const how = await gate(e.message, "換一個帳號登入", "select_account");
-          if (how === "guest") { becomeGuest(); return me; }
-        }
-      }
-      tok.hint = me.email; store.set("gtoken", tok);
+      if (!quick) await ask("me");
       return me;
     },
     user: () => me,
+    whoami,
+    online: () => guest || valid(1), // 現在跟後端拿資料，不會跳出登入卡片
     isGuest: () => guest,
     canDownload: () => !guest, // 下載只給登入的家人
-    canSync: () => !guest && !!me, // 個人資料同步只給登入的人
+    canSync: () => !guest && !!(tok && tok.who), // 個人資料同步只給登入、而且確認過是誰的人
     async userGet() { return (await call("userGet")).data || {}; },
     async userPut(items) { return (await call("userPut", { items })).data || {}; },
     // 訪客改用 Google 帳號登入：清掉訪客記號重新整理，登入卡片就會出現
     signIn() { store.set("guest", false); location.reload(); },
-    async listBooks() {
-      const { books, music, subs } = await call("books");
-      musicList = music || []; subsMap = subs || {};
-      ids.clear();
-      books.forEach((b) => {
-        const m = b.ids || {};
-        [[b.file, m.file], [b.audio, m.audio], [b.transcript, m.transcript], [b.cover, m.cover]].forEach(([p, id]) => p && id && ids.set(p, id));
-        delete b.ids;
-      });
-      return books;
+    /** 上次看到的書目，馬上就有；這台裝置沒存過就是 null */
+    lastBooks() {
+      const r = store.get(LAST, null);
+      if (!r || r.v !== 1 || !(r.books || []).length) return null;
+      if (guest) me = GUEST; else if (tok && tok.who && r.user && r.user.email === tok.who) me = r.user;
+      return (last = { sig: sigOf(r), books: unpack(r) }).books;
     },
-    async saveBook(book) { await call("save", { book }); },
+    /** 最新的書目。跟畫面上的一模一樣時，回傳的就是同一份，不用重畫 */
+    async listBooks() {
+      const r = await ask("books"), lite = { v: 1, user: guest ? null : r.user, books: r.books.map(slim), music: r.music, subs: r.subs }, sig = sigOf(lite);
+      keepLast(lite);
+      if (!last || last.sig !== sig) last = { sig, books: unpack(r) };
+      return last.books;
+    },
+    async saveBook(book) { patchBook((await call("save", { book })).book); },
     async listMusic() { return musicList || (musicList = (await call("music")).music || []); },
     // 音樂檔已設成「知道連結的人可檢視」，用 API 金鑰直接串流，邊下載邊播
     musicSrc(m) { return m.fileId ? DRIVE + encodeURIComponent(m.fileId) + "?alt=media&key=" + encodeURIComponent(G.apiKey) : ""; },
@@ -295,10 +343,10 @@ const gdrive = (() => {
     },
     async addBook(book) { return (await call("addBook", { book })).book; },
     async listSubs() { return subsMap || (subsMap = (await call("books")).subs || {}); },
-    async addSub(category, name) { return (subsMap = (await call("addSub", { category, name })).subs); },
+    async addSub(category, name) { subsMap = (await call("addSub", { category, name })).subs; patchLast((r) => { r.subs = subsMap; }); return subsMap; },
     // 換封面：書目改好後，順便把新封面的檔案 ID 記起來，不用整份書目重讀
     async setCover(req) {
-      const book = (await call("setCover", req)).book;
+      const book = (await call("setCover", req)).book; patchBook({ ...book });
       if (book.ids && book.ids.cover) ids.set(book.cover, book.ids.cover);
       delete book.ids; return book;
     },
@@ -342,10 +390,10 @@ const gdrive = (() => {
       saveAs(url, fileName(path));
       setTimeout(() => URL.revokeObjectURL(url), 60e3);
     },
-    coverUrl(b) { const id = b.cover && ids.get(b.cover); return id ? () => coverBlobUrl(id) : ""; },
+    coverUrl(b) { const id = b.cover && ids.get(b.cover); return id ? coverReady.get(id) || (() => coverBlobUrl(id)) : ""; },
     signOut() {
-      if (tok && tok.t && window.google && window.google.accounts) window.google.accounts.oauth2.revoke(tok.t, () => {});
-      store.set("gtoken", null); forgetBooks().finally(() => location.reload()); // 登出就把存在這台裝置的書一起清掉
+      if (tok && tok.t && hasGis()) window.google.accounts.oauth2.revoke(tok.t, () => {});
+      localStorage.removeItem(LAST); store.set("gtoken", null); forgetBooks().finally(() => location.reload()); // 登出就把存在這台裝置的書一起清掉
     },
   };
 })();
@@ -356,6 +404,18 @@ const backend = CONFIG.backend === "google" ? gdrive : local;
 // 先存在這台裝置（localStorage），登入的人再同步到雲端；每個 key 記最後修改時間，新的蓋掉舊的。
 // 從沒同步過的資料第一次遇到雲端版本時用「合併」，才不會把手機、電腦各自寫的筆記蓋掉。
 const SYNC_RE = /^(notes:|progress:|myshelf$)/;
+// 讀過、收藏：{ read: { 書號: 讀完的日期／true／false }, fav: { 書號: true／false }, t: { "read:書號": 什麼時候改的 } }
+// 一本一本合併，後改的為準；以前沒記修改時間的，有日期的比「讀過」好，「讀過」比「沒讀過」好。書號排好順序，兩台裝置合起來才會一模一樣
+const rank = (v) => (typeof v === "string" ? 3 : v ? 2 : v === false ? 1 : 0);
+function mergeShelf(key, mine, theirs) {
+  const a = mine || {}, b = theirs || {}, out = { read: {}, fav: {}, t: {} };
+  for (const box of ["read", "fav"]) for (const id of Object.keys({ ...a[box], ...b[box] }).sort()) {
+    const k = box + ":" + id, ta = (a.t || {})[k] || 0, tb = (b.t || {})[k] || 0, va = (a[box] || {})[id], vb = (b[box] || {})[id];
+    out[box][id] = (ta !== tb ? ta > tb : rank(va) !== rank(vb) ? rank(va) > rank(vb) : String(va) >= String(vb)) ? va : vb;
+    if (ta || tb) out.t[k] = Math.max(ta, tb);
+  }
+  return out;
+}
 const sync = (() => {
   let meta = store.get("sync:meta", {}); // key → 這台裝置最後修改（或從雲端拿到）的時間
   let dirty = new Set(store.get("sync:dirty", []));
@@ -383,29 +443,24 @@ const sync = (() => {
     }
     return [...by.values()].sort((a, z) => z.at - a.at);
   }
-  // 其他從沒同步過的資料遇到雲端版本：合併兩邊
-  function merge(key, mine, theirs) {
-    if (key === "myshelf") {
-      const a = mine || {}, b = theirs || {};
-      return { read: { ...(a.read || {}), ...(b.read || {}) }, fav: { ...(a.fav || {}), ...(b.fav || {}) } };
-    }
-    return (mine && theirs && (mine.at || 0) > (theirs.at || 0)) ? mine : theirs; // 閱讀進度：讀得比較近的那份
-  }
+  const joinOf = (k) => (isNotes(k) ? mergeNotes : k === "myshelf" ? mergeShelf : null); // 這些每次都合併，不是誰新就整份蓋掉
+  // 閱讀進度第一次遇到雲端版本：讀得比較近的那份
+  const later = (mine, theirs) => ((mine && theirs && (mine.at || 0) > (theirs.at || 0)) ? mine : theirs);
 
   function take(remote) { // 把雲端的資料併進這台裝置，回傳有沒有變
     let changed = false;
     const all = Object.entries(remote || {}).filter(([k, it]) => SYNC_RE.test(k) && it);
     for (const [k, it] of all.sort(([a], [b]) => isGone(b) - isGone(a))) { // 先看刪掉了哪些
-      const mine = store.get(k, null), mt = meta[k];
-      if (isNotes(k)) {
-        const m = mergeNotes(k, mine, it.v), now = JSON.stringify(m);
+      const mine = store.get(k, null), mt = meta[k], join = joinOf(k);
+      if (join) {
+        const m = join(k, mine, it.v), now = JSON.stringify(m);
         if (now !== JSON.stringify(mine)) { store.set(k, m); changed = true; }
         if (now !== JSON.stringify(it.v)) { meta[k] = Math.max(Date.now(), it.t + 1); dirty.add(k); } else { meta[k] = it.t; dirty.delete(k); }
         continue;
       }
       if (mt && mt >= it.t) continue; // 這台的比較新，等一下推上去
       if (!mt && mine != null) {
-        const m = merge(k, mine, it.v);
+        const m = later(mine, it.v);
         store.set(k, m); meta[k] = Date.now();
         if (JSON.stringify(m) !== JSON.stringify(it.v)) dirty.add(k); else meta[k] = it.t;
       } else { store.set(k, it.v); meta[k] = it.t; dirty.delete(k); }
@@ -415,9 +470,25 @@ const sync = (() => {
   }
   const tell = () => listeners.forEach((f) => { try { f(); } catch {} });
 
+  // 這台裝置上的進度和筆記是誰的。換了另一個人登入：原本的整包收起來，等他回來再放回去，兩個人的才不會混在一起
+  async function own() {
+    const who = await backend.whoami(), was = store.get("sync:who", null), bag = (w) => "sync:bag:" + w;
+    if (!who || was === who) return;
+    if (was) {
+      const mine = Object.fromEntries(localKeys().map((k) => [k, store.get(k, null)]));
+      store.set(bag(was), { mine, meta, dirty: [...dirty] });
+      Object.keys(mine).forEach((k) => localStorage.removeItem(k));
+      const back = store.get(bag(who), { mine: {}, meta: {}, dirty: [] });
+      Object.entries(back.mine).forEach(([k, v]) => store.set(k, v)); localStorage.removeItem(bag(who));
+      meta = back.meta; dirty = new Set(back.dirty); saveMeta(); tell();
+    }
+    store.set("sync:who", who);
+  }
+
   async function pull() {
     if (!on()) return false;
     lastPull = Date.now();
+    await own();
     const remote = await backend.userGet(), changed = take(remote);
     // 這台有、雲端沒有、也從沒同步過的資料：推上去
     for (const k of localKeys()) if (!meta[k] && !(remote && remote[k])) { meta[k] = Date.now(); dirty.add(k); }
@@ -433,7 +504,8 @@ const sync = (() => {
     if (pushing) return pushing.then(() => push());
     pushing = (async () => {
       try {
-        if (!fresh && [...dirty].some(isNotes) && take(await backend.userGet())) tell(); // 先跟雲端的合在一起再存，才不會蓋掉另一台裝置剛加的
+        await own();
+        if (!fresh && [...dirty].some(joinOf) && take(await backend.userGet())) tell(); // 先跟雲端的合在一起再存，才不會蓋掉另一台裝置剛加的
         const keys = [...dirty], items = {};
         for (const k of keys) items[k] = { v: store.get(k, null), t: meta[k] || Date.now() };
         if (keys.length) await backend.userPut(items);
@@ -450,16 +522,22 @@ const sync = (() => {
     if (document.visibilityState === "hidden") push();
     else if (Date.now() - lastPull > 30000) pull().catch(() => {});
   });
-  return { set, pull, push, onChange: (f) => { listeners.add(f); return () => listeners.delete(f); }, enabled: on };
+  // 打開書櫃後的第一次同步。書目是先擺出來的，閱讀器開書時要等它，才不會拿這台的舊進度蓋掉別台剛讀到的
+  let arrived; const first = new Promise((ok) => (arrived = ok));
+  const start = () => (async () => { await backend.whoami(); await pull(); })().catch((e) => console.warn("同步失敗", e)).finally(arrived);
+  const settled = (ms) => Promise.race([first, new Promise((ok) => setTimeout(ok, ms))]);
+  return { set, pull, push, start, settled, onChange: (f) => { listeners.add(f); return () => listeners.delete(f); }, enabled: on };
 })();
 
 export const api = {
-  ready: () => backend.ready(),
+  ready: (quick) => backend.ready(quick),
+  online: () => !backend.online || backend.online(),
   user: () => backend.user(),
   signOut: () => backend.signOut(),
   signIn: () => backend.signIn && backend.signIn(),
   isGuest: () => !!(backend.isGuest && backend.isGuest()),
   canDownload: () => !backend.canDownload || backend.canDownload(),
+  lastBooks: () => (backend.lastBooks ? backend.lastBooks() : null),
   listBooks: () => backend.listBooks(),
   saveBook: (b) => backend.saveBook(b),
   pdfSource: (lib, p, onProgress) => backend.pdfSource(lib, p, onProgress),
@@ -483,7 +561,7 @@ export const api = {
   saveMusic: (m) => backend.saveMusic(m),
 
   // 個人資料（閱讀進度、書籤筆記、讀過、最愛）：先存在本機，登入的人同步到雲端
-  sync: { pull: () => sync.pull(), push: () => sync.push(), onChange: (f) => sync.onChange(f), enabled: () => sync.enabled() },
+  sync: { start: () => sync.start(), settled: (ms) => sync.settled(ms), pull: () => sync.pull(), push: () => sync.push(), onChange: (f) => sync.onChange(f), enabled: () => sync.enabled() },
   progress: {
     get: (id) => store.get("progress:" + id, null),
     set: (id, v) => { sync.set("progress:" + id, { ...v, at: Date.now() }); },
@@ -514,8 +592,13 @@ export const api = {
     },
   },
   shelf: {
-    get: () => store.get("myshelf", { read: {}, fav: {} }),
-    set: (v) => sync.set("myshelf", v),
+    get: () => ({ read: {}, fav: {}, ...store.get("myshelf", null) }),
+    set(v) { // 有改的那幾本記下時間，跟別台裝置合併時才知道誰比較新
+      const old = this.get(), t = { ...old.t }, now = Date.now();
+      for (const box of ["read", "fav"]) for (const id of Object.keys({ ...old[box], ...v[box] })) if (v[box][id] !== old[box][id]) t[box + ":" + id] = now;
+      sync.set("myshelf", mergeShelf("", { ...v, t }, null));
+    },
+    readAt(id) { return (this.get().t || {})["read:" + id] || 0; }, // 什麼時候標成讀過的
   },
   prefs: {
     get: (k, d) => store.get("pref:" + k, d),
