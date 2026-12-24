@@ -749,7 +749,17 @@ button.gr-slip small { margin-left: 5px; color: var(--ink-2); }
 /* 書櫃小發現 */
 .gr-finds { margin-top: 26px; }
 .gr-finds > h3 { margin: 0 0 12px; font-family: var(--font-hand); font-weight: normal; font-size: 22px; }
-.gr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px; }
+.gr-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+@media (min-width: 640px) { /* 兩張一排：「閱讀版圖」和「作者排行榜」各佔一整排，才不會空一格 */
+  .gr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gr-mine, .gr-authors { grid-column: 1 / -1; }
+  .gr-mine .gr-lands, .gr-authors .gr-writers { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+}
+@media (min-width: 940px) { /* 三張一排，「作者排行榜」在下面 */
+  .gr-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gr-mine { grid-column: auto; }
+  .gr-mine .gr-lands { grid-template-columns: minmax(0, 1fr); }
+}
 .gr-card { padding: 16px 20px 18px; background: var(--paper-2); border: 2px solid var(--line); border-radius: 14px 9px 16px 10px / 10px 15px 9px 14px; box-shadow: var(--shadow); }
 .gr-card h4 { margin: 0; font-size: 17px; }
 .gr-card p { margin: 2px 0 0; }
@@ -776,6 +786,16 @@ button.gr-slip small { margin-left: 5px; color: var(--ink-2); }
 .gr-lands button > i { height: 9px; overflow: hidden; background: rgba(63, 51, 40, .1); border-radius: 5px; }
 .gr-lands i i { display: block; height: 100%; background: var(--c); border-radius: 5px; }
 .gr-lands small { text-align: right; color: var(--ink-2); }
+.gr-writers { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+.gr-writers button { display: grid; grid-template-columns: 26px 98px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; padding: 4px 0; border: 0; background: none; text-align: left; line-height: 1.35; }
+.gr-writers b, .gr-writers small { display: block; }
+.gr-writers b { font-size: 15.5px; }
+.gr-writers button:hover b { color: var(--rust); }
+.gr-writers small { color: var(--ink-2); font-size: 14px; }
+.gr-medal { text-align: center; font: bold 14px/1 system-ui, sans-serif; color: var(--ink-2); }
+.gr-medal.top { font-size: 21px; }
+.gr-pile { display: flex; padding-bottom: 4px; } /* 一本一格，每一排的間隔都一樣，排得越長就是越多本 */
+.gr-pile .cover { flex: none; width: 38px; margin-right: calc(min(43px, (100% - 38px) / (var(--most) - 1)) - 38px); }
 /* 一排有關的書（介紹頁、我的書） */
 .rel-box { margin-top: 22px; border-top: 1.5px dashed rgba(63, 51, 40, .3); padding-top: 12px; }
 .rel-head { display: flex; align-items: baseline; gap: 12px; }

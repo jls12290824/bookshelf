@@ -1,7 +1,7 @@
 // 關係圖譜的資料和計算（不碰畫面）
 // 點：書（同一套收成一個點）、標籤、作者；分類名稱也當成一個點，排版時書才會讓出寫字的位置
 // 線：書有這個標籤、書是這位作者寫的、書裡提到另一本書
-import { MENTIONS } from "./links.js?v=e52f612312";
+import { MENTIONS } from "./links.js?v=0691344842";
 
 /** 圖上放不下長書名：去掉副標題和括號；雜誌去掉刊名 */
 export function shortName(b) {
@@ -10,6 +10,9 @@ export function shortName(b) {
   const main = t.split(/[：:]/)[0].trim();
   return main.length > 1 ? main : t;
 }
+
+/** 合寫的書用「、」分開，每一位都算 */
+const authorsOf = (b) => [...new Set((b.author || "").split("、").map((s) => s.trim()).filter(Boolean))];
 
 export function buildGraph(books) {
   const nodes = [], edges = [], sets = new Map(), at = {}, byId = {}; // at：書號 → 第幾個點
@@ -37,7 +40,7 @@ export function buildGraph(books) {
     for (const [t, list] of m) if (list.length > 1) { const hub = add({ kind, key: kind + ":" + t, label: t, full: t, born: list[1].born }); list.forEach((n) => link(n, hub, kind)); }
   };
   hubs("tag", (b) => b.tags || []);
-  hubs("author", (b) => (b.author || "").split("、").map((s) => s.trim()));
+  hubs("author", authorsOf);
   for (const n of [...sets.values()]) if (!nodes.some((m) => m.kind === "cat" && m.cat === n.cat)) add({ kind: "cat", key: "cat:" + n.cat, cat: n.cat, label: n.cat, short: n.cat.split("・")[0], full: n.cat, born: n.born }); // short：手機看全圖時用的短名稱
   const seen = new Set();
   for (const [from, list] of Object.entries(MENTIONS)) for (const [to, why, find] of list) {
@@ -151,6 +154,15 @@ export function discover(g) {
   pairs.sort((a, z) => z.odd - a.odd);
   const used = {}, odd = pairs.filter((p) => { const ok = !used[p.a] && !used[p.b]; if (ok) used[p.a] = used[p.b] = 1; return ok; }).slice(0, 18); // 同一本只出現一次
   return { cited, odd };
+}
+
+/** 作者排行榜：書櫃裡有兩本以上的作者。套書一集算一本，雜誌不算；本數一樣就並列同一名。i：點了要去圖上的哪裡（只寫了一套書的作者在圖上沒有自己的點，就去那套書） */
+export function writers(g) {
+  const all = new Map(), spot = new Map(g.nodes.filter((n) => n.kind === "author").map((n) => [n.label, n.i]));
+  for (const b of g.books) if (!b.category.includes("雜誌")) for (const a of authorsOf(b)) all.set(a, [...(all.get(a) || []), b]);
+  const list = [...all].filter(([, books]) => books.length > 1).map(([name, books]) => ({ name, books, i: spot.get(name) ?? g.at[books[0].id] })).sort((a, z) => z.books.length - a.books.length);
+  list.forEach((w, k) => (w.no = k && list[k - 1].books.length === w.books.length ? list[k - 1].no : k + 1));
+  return list;
 }
 
 // 每次打開都要長得一樣，才記得住哪本書在哪裡：不用亂數，用名字算出固定的位置

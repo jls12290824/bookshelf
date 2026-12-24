@@ -1,13 +1,13 @@
 // 關係圖譜：把書、標籤、作者畫成一張可以拖、可以放大的網，點一下就看到它連到哪裡
 // 拉遠是一點一點的書（顏色是分類），拉近就變成封面。「下一本讀什麼」「帶我逛逛」這些玩法在 graph-play.js
-import { api } from "./data.js?v=e52f612312";
-import { CATEGORIES, catOf } from "./config.js?v=e52f612312";
-import { coverEl } from "./covers.js?v=e52f612312";
-import { sfx } from "./sound.js?v=e52f612312";
-import { h, isTouch } from "./reader-kit.js?v=e52f612312";
-import { graphOf, makeLayout, related, nextVol, hubFont, hubWidth, catFont, catLabel } from "./graph-data.js?v=e52f612312";
-import { slip, whyEls } from "./graph-ui.js?v=e52f612312";
-import { PLAY, findings } from "./graph-play.js?v=e52f612312";
+import { api } from "./data.js?v=0691344842";
+import { CATEGORIES, catOf } from "./config.js?v=0691344842";
+import { coverEl } from "./covers.js?v=0691344842";
+import { sfx } from "./sound.js?v=0691344842";
+import { h, isTouch } from "./reader-kit.js?v=0691344842";
+import { graphOf, makeLayout, related, nextVol, hubFont, hubWidth, catFont, catLabel } from "./graph-data.js?v=0691344842";
+import { slip, whyEls } from "./graph-ui.js?v=0691344842";
+import { PLAY, findings } from "./graph-play.js?v=0691344842";
 
 const INK = "#3f3328", PAPER = "#fcf8f0", RUST = "#c0623f";
 const HAND = '"Iansui", "LXGW WenKai TC", "Kaiti TC", serif', BODY = '"LXGW WenKai TC", "Noto Serif TC", "PingFang TC", serif';

@@ -9,13 +9,13 @@
 //   poke(view, m)             → 點了小羊
 //   under、over(view, m, ctx, 時間)  → 畫在書的下面、最上面的東西；over 回傳 true 表示還在動
 //   tick(view, m, 時間)       → 自己會動的玩法，每一格叫一次
-import { api } from "./data.js?v=e52f612312";
-import { CATEGORIES, catOf } from "./config.js?v=e52f612312";
-import { coverEl } from "./covers.js?v=e52f612312";
-import { sfx } from "./sound.js?v=e52f612312";
-import { h } from "./reader-kit.js?v=e52f612312";
-import { discover, findPath, nextStops, related, stepTo, suggest } from "./graph-data.js?v=e52f612312";
-import { slip, stepEls, stepText, whyEls, share } from "./graph-ui.js?v=e52f612312";
+import { api } from "./data.js?v=0691344842";
+import { CATEGORIES, catOf } from "./config.js?v=0691344842";
+import { coverEl } from "./covers.js?v=0691344842";
+import { sfx } from "./sound.js?v=0691344842";
+import { h } from "./reader-kit.js?v=0691344842";
+import { discover, findPath, nextStops, related, stepTo, suggest, writers } from "./graph-data.js?v=0691344842";
+import { slip, stepEls, stepText, whyEls, share } from "./graph-ui.js?v=0691344842";
 
 const RUST = "#c0623f", PAPER = "#fcf8f0", INK = "#3f3328";
 const any = (list) => list[Math.floor(Math.random() * list.length)];
@@ -212,7 +212,14 @@ export function findings(view) {
   };
   if (odd.length) show();
 
-  const mine = h("div", { class: "gr-card" }), map = () => {
+  // 作者排行榜：三本以上的一位一排，長度就是本數；其他的寫成小紙條
+  const all = writers(g), rows = all.filter((w) => w.books.length > 2).slice(0, 10), rest = all.slice(rows.length), see = (w) => ({ title: "在圖上看這位作者的書", onclick: () => view.goto(w.i, true) });
+  const author = h("div", { class: "gr-card gr-authors" }, h("h4", {}, "作者排行榜"), h("p", { class: "gr-sub" }, `書櫃裡收了兩本以上的 ${all.length} 位作者。套書一集算一本，雜誌不算。`),
+    rows.length ? h("ol", { class: "gr-writers", style: "--most:" + rows[0].books.length }, rows.map((w) => h("li", {}, h("button", { "aria-label": `第 ${w.no} 名，${w.name}，${w.books.length} 本`, ...see(w) },
+      h("span", { class: "gr-medal" + (w.no < 4 ? " top" : "") }, ["🥇", "🥈", "🥉"][w.no - 1] || w.no), h("span", {}, h("b", {}, w.name), h("small", {}, `${w.books.length} 本`)), h("span", { class: "gr-pile" }, w.books.map((b) => coverEl(b, api.coverUrl(b)))))))) : null,
+    rest.length ? h("div", { class: "gr-slips" }, rows.length ? h("span", {}, "還有") : null, rest.map((w) => h("button", { class: "gr-slip author", ...see(w) }, "✎ " + w.name, h("small", {}, w.books.length)))) : null);
+
+  const mine = h("div", { class: "gr-card gr-mine" }), map = () => {
     const rows = CATEGORIES.map((c) => { const l = g.books.filter((b) => b.category === c.name); return { c, all: l.length, read: l.filter(shelf.read).length }; }).filter((r) => r.all);
     const total = rows.reduce((s, r) => s + r.read, 0), lit = rows.filter((r) => r.read).length;
     mine.replaceChildren(h("h4", {}, "我的閱讀版圖"), h("p", { class: "gr-sub" }, total ? `讀過 ${total} 本，走進了 ${lit} 個書架${lit < rows.length ? `，還有 ${rows.length - lit} 個沒去過` : ""}。` : "讀完一本，在介紹頁按「標記讀過」，版圖就會亮起來。"),
@@ -220,5 +227,5 @@ export function findings(view) {
         h("span", {}, `${c.icon} ${c.name.split("・")[0]}`), h("i", { style: `--c:${c.color}` }, h("i", { style: `width:${read ? Math.max(4, read / all * 100) : 0}%` })), h("small", {}, `${read}/${all}`)))));
   };
   map();
-  return { el: h("section", { class: "gr-finds", "aria-label": "書櫃小發現" }, h("h3", {}, "✎ 書櫃小發現"), h("div", { class: "gr-cards" }, rank, odd.length ? pair : null, mine)), update: map };
+  return { el: h("section", { class: "gr-finds", "aria-label": "書櫃小發現" }, h("h3", {}, "✎ 書櫃小發現"), h("div", { class: "gr-cards" }, rank, odd.length ? pair : null, mine, all.length ? author : null)), update: map };
 }
