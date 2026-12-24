@@ -1,5 +1,5 @@
 // 店門口：登入畫面的佈景。登入成功就推開門走進書局，最後停在首頁上面那張店內的圖
-import { sfx } from "./sound.js?v=81f2c737db";
+import { sfx } from "./sound.js?v=feaa0ce8ef";
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));

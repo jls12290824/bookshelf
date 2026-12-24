@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=81f2c737db";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=81f2c737db";
+import { CONFIG } from "./config.js?v=feaa0ce8ef";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=feaa0ce8ef";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -273,6 +273,69 @@ const gdrive = (() => {
     for (const p of parts) { out.set(p, at); at += p.length; }
     return out;
   }
+
+  // ── 讀整個檔案。直接跟雲端硬碟拿最快，但同一個網路短時間下載太多，Google 會當成機器人，擋一陣子才放行
+  // （公司、學校這種很多人共用的網路最容易遇到；擋下來的時候，瀏覽器只會說「Failed to fetch」）。
+  // 所以直接拿不到，或等了 4 秒還沒開始傳，就請後端用小羊的權限代讀，哪邊先好就用哪邊
+  const WAIT = 4000, PART = 4 << 20; // PART 要跟後端的 FILE_PART 一樣大
+  let viaBackend = store.get("viaBackend", 0); // 被擋過一次，接下來一小時直接走後端，不用每本都先等它失敗
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // 檔案多大。下載被擋的時候也問得到；連這個都問不到（0），就是連不上雲端硬碟
+  const sizeOf = (id) => fetch(DRIVE + encodeURIComponent(id) + "?fields=size&key=" + encodeURIComponent(G.apiKey))
+    .then((r) => r.json()).then((j) => Number(j.size) || 0).catch(() => 0);
+
+  /** 請後端代讀：一段 4MB，五段同時拿 */
+  async function relay(id, tell, signal) {
+    const part = async (start) => { // 後端偶爾會忙不過來：等一下再試，最多三次
+      for (let t = 1; ; t++) {
+        try { return await call("file", { id, start }); }
+        catch (e) { if (t > 2 || signal.aborted || e.code === "denied" || e.code === "bad") throw e; }
+        await sleep(t * 800);
+      }
+    };
+    let out = null, type = "", got = 0, next = 0;
+    const take = async () => {
+      const at = next; next += PART;
+      const r = await part(at), bin = atob(r.data);
+      out ||= new Uint8Array(r.size); type ||= r.type;
+      for (let i = 0; i < bin.length; i++) out[at + i] = bin.charCodeAt(i);
+      tell((got += bin.length) / out.length);
+    };
+    const size = await Promise.race([sizeOf(id), sleep(1500)]); // 先知道多大，一開始就能五段同時拿；問不到就先拿第一段
+    if (size) out = new Uint8Array(size); else await take();
+    const lane = async () => { while (next < out.length && !signal.aborted) await take(); };
+    await Promise.all([lane(), lane(), lane(), lane(), lane()]);
+    if (got !== out.length) throw new Error("書檔沒有收完整，請再打開一次");
+    return { size: got, type, data: out };
+  }
+
+  /** 回傳 { data, type, size }。比 limit 還大的檔案不讀完，只說多大 */
+  async function readFile(id, onProgress, limit = Infinity) {
+    const ctrl = new AbortController(), { signal } = ctrl; let top = 0, started, why;
+    const tell = (p) => { if (onProgress && p > top) onProgress((top = p)); };
+    const backend = () => relay(id, tell, signal);
+    if (viaBackend > Date.now()) try { return await backend(); } catch (e) { console.warn("後端讀不到，改成直接下載", e); viaBackend = top = 0; }
+    const direct = (async () => {
+      const r = await driveGet(id, { signal }), size = Number(r.headers.get("Content-Length")) || 0; started();
+      return size > limit ? { size } : { size, type: r.headers.get("Content-Type"), data: await readAll(r, tell) };
+    })();
+    const standby = new Promise((go) => { // 直接下載已經開始傳了，後端就不用上場；傳到一半斷掉再叫它
+      const t = setTimeout(go, WAIT); started = () => clearTimeout(t);
+      direct.catch((e) => { why = e; clearTimeout(t); go(); });
+    }).then(backend).then((r) => { if (why instanceof TypeError) store.set("viaBackend", (viaBackend = Date.now() + 3600e3)); return r; });
+    try { return await Promise.any([direct, standby]); }
+    catch { throw await explain(id, why); }
+    finally { ctrl.abort(); } // 另外那邊不用再讀了
+  }
+  // 兩條路都走不通：說清楚是被 Google 擋了，還是網路不通
+  async function explain(id, e) {
+    if (!(e instanceof TypeError)) return e;
+    if (!(await sizeOf(id))) return new Error("連不到雲端硬碟，請檢查網路");
+    return Object.assign(new Error(guest
+      ? "Google 暫時不讓訪客從這個網路下載書檔。請用 Google 帳號登入再打開，或過一陣子再試"
+      : "Google 暫時擋住了這個網路的下載，請過一陣子再試，或換一個網路"), { blocked: true });
+  }
+
   const idOf = (path) => { const id = ids.get(path); if (!id) throw new Error("這本書的檔案還沒對應到雲端硬碟（請在 Apps Script 執行 syncFileIds）"); return id; };
 
   // 最近讀的書存在這台裝置：有存就直接用，同時在背景看看雲端硬碟上的檔案有沒有換過、還能不能看
@@ -283,15 +346,26 @@ const gdrive = (() => {
     return buf;
   }
 
+  // 封面先抓 Google 做好的縮圖（600px 寬，介紹頁在高解析螢幕上也夠清楚），抓不到才下載原檔。
+  // 縮圖比較快，也不算下載檔案：首頁捲到底就要上百張封面，全部用下載的，訪客很容易被 Google 擋下來
+  async function coverBlob(id) {
+    try {
+      const r = await fetch("https://lh3.googleusercontent.com/d/" + encodeURIComponent(id) + "=w600", { referrerPolicy: "no-referrer" });
+      const blob = r.ok && (await r.blob());
+      if (blob && blob.type.startsWith("image/")) return blob;
+    } catch {}
+    return (await driveGet(id, { silent: true, cover: true })).blob();
+  }
+
   // 封面：看到才下載，下載過的存在瀏覽器快取。coverReady：這次已經讀好的，重畫時直接用，畫面才不會閃
   const coverMem = new Map(), coverReady = new Map();
   const coverBlobUrl = (id) => {
     if (!coverMem.has(id)) coverMem.set(id, (async () => {
       const key = location.origin + "/__covers/" + id;
-      const cache = "caches" in window ? await caches.open("covers-v1") : null;
+      const cache = "caches" in window ? await caches.open("covers-v1").catch(() => null) : null; // 無痕模式可能不給存
       let res = cache && (await cache.match(key));
       if (!res) {
-        const blob = await (await driveGet(id, { silent: true, cover: true })).blob();
+        const blob = await coverBlob(id);
         if (cache) cache.put(key, new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } })).catch(() => {});
         return URL.createObjectURL(blob);
       }
@@ -371,11 +445,8 @@ const gdrive = (() => {
     async pdfSource(lib, path, onProgress) {
       const id = idOf(path), BIG = 80e6, CHUNK = 4 << 20, mine = await localCopy(id);
       if (mine) return { data: new Uint8Array(mine) };
-      const ctrl = new AbortController();
-      const r = await driveGet(id, { signal: ctrl.signal });
-      const n = Number(r.headers.get("Content-Length")) || 0;
-      if (!n || n <= BIG) { const data = await readAll(r, onProgress); rememberBook(id, data); return { data }; }
-      ctrl.abort();
+      const { data, size } = await readFile(id, onProgress, BIG);
+      if (data) { rememberBook(id, data); return { data }; }
       const first = await readAll(await driveGet(id, { headers: { Range: `bytes=0-${CHUNK - 1}` } }));
       class DriveRange extends lib.PDFDataRangeTransport {
         requestDataRange(begin, end) {
@@ -383,23 +454,21 @@ const gdrive = (() => {
             .then((b) => this.onDataRange(begin, new Uint8Array(b))).catch((e) => console.warn("PDF 片段讀取失敗", e));
         }
       }
-      return { range: new DriveRange(n, first), rangeChunkSize: CHUNK };
+      return { range: new DriveRange(size, first), rangeChunkSize: CHUNK };
     },
     async fetchFile(path, onProgress) {
       const id = idOf(path), mine = await localCopy(id); if (mine) return mine;
-      const data = await readAll(await driveGet(id), onProgress); rememberBook(id, data); return data.buffer;
+      const { data } = await readFile(id, onProgress); rememberBook(id, data); return data.buffer;
     },
-    async fetchText(path) { try { return await (await driveGet(idOf(path))).text(); } catch { return ""; } },
+    async fetchText(path) { try { return new TextDecoder().decode((await readFile(idOf(path))).data); } catch { return ""; } },
     // 音檔：<audio> 沒辦法帶登入資訊，所以整個下載下來再播放（onProgress 回報 0～1）
     async mediaSrc(path, onProgress) {
-      const r = await driveGet(idOf(path));
-      const type = r.headers.get("Content-Type") || "audio/mpeg";
-      return URL.createObjectURL(new Blob([await readAll(r, onProgress)], { type }));
+      const { data, type } = await readFile(idOf(path), onProgress);
+      return URL.createObjectURL(new Blob([data], { type: type || "audio/mpeg" }));
     },
     async download(path, onProgress) {
-      const r = await driveGet(idOf(path));
-      const type = r.headers.get("Content-Type") || "application/octet-stream";
-      const url = URL.createObjectURL(new Blob([await readAll(r, onProgress)], { type }));
+      const { data, type } = await readFile(idOf(path), onProgress);
+      const url = URL.createObjectURL(new Blob([data], { type: type || "application/octet-stream" }));
       saveAs(url, fileName(path));
       setTimeout(() => URL.revokeObjectURL(url), 60e3);
     },

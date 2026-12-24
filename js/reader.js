@@ -1,12 +1,12 @@
 // 沉浸式閱讀器：外框和工具列、EPUB（epub.js）、小羊說書（音檔＋文稿）；PDF 在 pdfview.js
-import { api } from "./data.js?v=81f2c737db";
-import { sfx, holdMusic } from "./sound.js?v=81f2c737db";
-import { exportMd, spotOf } from "./notes.js?v=81f2c737db";
-import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=81f2c737db";
-import { pdfReader } from "./pdfview.js?v=81f2c737db";
-import { markTools } from "./marks.js?v=81f2c737db";
-import { findTools } from "./find.js?v=81f2c737db";
-import { plainText, lineTop } from "./textfind.js?v=81f2c737db";
+import { api } from "./data.js?v=feaa0ce8ef";
+import { sfx, holdMusic } from "./sound.js?v=feaa0ce8ef";
+import { exportMd, spotOf } from "./notes.js?v=feaa0ce8ef";
+import { h, debounce, fmtTime, need, FONT_CSS, THEMES, FONTS, LEAD, sideOf, isTouch, barBtn, themeRow, typeRows, firstChar, charTop, holdChar, chapterLevel } from "./reader-kit.js?v=feaa0ce8ef";
+import { pdfReader } from "./pdfview.js?v=feaa0ce8ef";
+import { markTools } from "./marks.js?v=feaa0ce8ef";
+import { findTools } from "./find.js?v=feaa0ce8ef";
+import { plainText, lineTop } from "./textfind.js?v=feaa0ce8ef";
 
 let current = null;
 
@@ -137,7 +137,10 @@ export async function openReader(book, { mode = "book", jump = null, find = null
     if (ctl.closed) return;
     console.error(e);
     body.innerHTML = "";
-    body.append(h("div", { class: "r-loading" }, "😢 這本書打不開：" + e.message));
+    // 訪客的下載被 Google 擋住：直接給登入按鈕。登入後會回到這本書的介紹頁
+    const signIn = e.blocked && api.isGuest() && h("button", { class: "btn primary", onclick: () => {
+      history.replaceState(history.state, "", (location.hash.split("?")[0] || "#/") + "?b=" + book.id); api.signIn(); } }, "用 Google 帳號登入");
+    body.append(h("div", { class: "r-loading" }, h("span", {}, "😢 這本書打不開：" + e.message), signIn));
   }
 }
 
