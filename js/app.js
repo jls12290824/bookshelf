@@ -1,14 +1,14 @@
-import { api, setGateScene } from "./data.js?v=feaa0ce8ef";
-import { storefront, goOutside } from "./storefront.js?v=feaa0ce8ef";
-import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=feaa0ce8ef";
-import { CATEGORIES, catOf } from "./config.js?v=feaa0ce8ef";
-import { coverEl } from "./covers.js?v=feaa0ce8ef";
-import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=feaa0ce8ef";
-import { openReader } from "./reader.js?v=feaa0ce8ef";
-import { openNotebook, notebookSection, noteCount } from "./notes.js?v=feaa0ce8ef";
-import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=feaa0ce8ef";
-import { bookStrip, slip } from "./graph-ui.js?v=feaa0ce8ef";
-import { isRead, readDay, setRead, isDone, thisYear, today, dayText, dayShort, dayLine, askDone } from "./finished.js?v=feaa0ce8ef";
+import { api, setGateScene } from "./data.js?v=ba22a7188e";
+import { storefront, goOutside } from "./storefront.js?v=ba22a7188e";
+import { bookCacheInfo, forgetBooks } from "./bookcache.js?v=ba22a7188e";
+import { CATEGORIES, catOf } from "./config.js?v=ba22a7188e";
+import { coverEl } from "./covers.js?v=ba22a7188e";
+import { sfx, setAmbient, setMuted, isMuted, unlockAudio, ambientName, loadMusic, musicTracks, nowPlaying } from "./sound.js?v=ba22a7188e";
+import { openReader } from "./reader.js?v=ba22a7188e";
+import { openNotebook, notebookSection, noteCount } from "./notes.js?v=ba22a7188e";
+import { graphOf, nextVol, related, suggest } from "./graph-data.js?v=ba22a7188e";
+import { bookStrip, slip } from "./graph-ui.js?v=ba22a7188e";
+import { isRead, readDay, setRead, isDone, thisYear, today, dayText, dayShort, dayLine, askDone } from "./finished.js?v=ba22a7188e";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -290,7 +290,7 @@ async function renderGraph(focus, start, again) {
   const v = $("#view"); v.innerHTML = "";
   v.append(sectionHead(webIcon(), "關係圖譜", "#c9894b", "同標籤、同作者、書裡互相提到的書，都用線連起來"));
   const box = h("div", { class: "gr" }); v.append(box);
-  const { openGraph } = await import("./graph.js?v=feaa0ce8ef");
+  const { openGraph } = await import("./graph.js?v=ba22a7188e");
   if (!box.isConnected) return; // 還沒載入完就換頁了
   if (focus || start) history.replaceState(history.state, "", "#/g"); // 從哪本書進來只用一次：去別頁再返回，要停在離開時的地方
   openGraph(box, { books: BOOKS, shows: SHOWS, shelf: shelfView, focus: BY_ID[focus] ? focus : null, start, again, open: (id) => openDetail(id, null),

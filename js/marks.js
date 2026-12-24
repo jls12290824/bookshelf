@@ -4,10 +4,10 @@
 // 記的是「第幾塊＋那句話＋前面幾個字」，不是座標，所以換字級、換看法、重新排版都找得回來。
 //
 // 閱讀器要給：ctl.spot(第幾塊, 第一個字的範圍, 在這一塊的幾分之幾) → 筆記的 where；ctl.reach：找不到時往前後找幾塊
-import { api } from "./data.js?v=feaa0ce8ef";
-import { sfx } from "./sound.js?v=feaa0ce8ef";
-import { h, debounce, isTouch } from "./reader-kit.js?v=feaa0ce8ef";
-import { flat, textIndex, rangeOf, spanOf, seek, seekPart, plainText } from "./textfind.js?v=feaa0ce8ef";
+import { api } from "./data.js?v=ba22a7188e";
+import { sfx } from "./sound.js?v=ba22a7188e";
+import { h, debounce, isTouch } from "./reader-kit.js?v=ba22a7188e";
+import { flat, textIndex, rangeOf, spanOf, seek, seekPart, plainText } from "./textfind.js?v=ba22a7188e";
 
 const MAX = 1000; // 一次最多畫幾個字
 const CSS_TEXT = "::highlight(mark){background-color:rgba(240,180,60,.42)}::highlight(found){background-color:rgba(232,110,60,.55)}";

@@ -1,6 +1,6 @@
 // 資料層：介面固定，背後可以是本機伺服器（local）或 Google（GAS + Drive）
-import { CONFIG } from "./config.js?v=feaa0ce8ef";
-import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=feaa0ce8ef";
+import { CONFIG } from "./config.js?v=ba22a7188e";
+import { cachedBook, rememberBook, checkBook, forgetBook, forgetBooks } from "./bookcache.js?v=ba22a7188e";
 
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 const fileName = (p) => String(p).split("/").pop();
@@ -276,35 +276,42 @@ const gdrive = (() => {
 
   // ── 讀整個檔案。直接跟雲端硬碟拿最快，但同一個網路短時間下載太多，Google 會當成機器人，擋一陣子才放行
   // （公司、學校這種很多人共用的網路最容易遇到；擋下來的時候，瀏覽器只會說「Failed to fetch」）。
-  // 所以直接拿不到，或等了 4 秒還沒開始傳，就請後端用小羊的權限代讀，哪邊先好就用哪邊
-  const WAIT = 4000, PART = 4 << 20; // PART 要跟後端的 FILE_PART 一樣大
+  // 所以直接拿不到，或等了 7 秒還沒開始傳，就請後端用小羊的權限代讀，哪邊先好就用哪邊
+  const WAIT = 7000, PART = 4 << 20, LANES = 10; // PART 要跟後端的 FILE_PART 一樣大
   let viaBackend = store.get("viaBackend", 0); // 被擋過一次，接下來一小時直接走後端，不用每本都先等它失敗
+  const blocked = () => store.set("viaBackend", (viaBackend = Date.now() + 3600e3));
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   // 檔案多大。下載被擋的時候也問得到；連這個都問不到（0），就是連不上雲端硬碟
   const sizeOf = (id) => fetch(DRIVE + encodeURIComponent(id) + "?fields=size&key=" + encodeURIComponent(G.apiKey))
     .then((r) => r.json()).then((j) => Number(j.size) || 0).catch(() => 0);
 
-  /** 請後端代讀：一段 4MB，五段同時拿 */
+  /** 訪客一進門，先拿一張封面的原檔試試看有沒有被擋：等他挑好書，就知道該走哪邊了 */
+  function scout(id) {
+    if (!guest || !id || viaBackend > Date.now()) return;
+    driveGet(id, { silent: true, cover: true }).then((r) => r.arrayBuffer()).catch((e) => { if (e instanceof TypeError) blocked(); });
+  }
+
+  /** 請後端代讀：一段 4MB，十段同時拿 */
   async function relay(id, tell, signal) {
-    const part = async (start) => { // 後端偶爾會忙不過來：等一下再試，最多三次
+    const part = async (start) => { // 後端偶爾會忙不過來：等一下再試，最多五次
       for (let t = 1; ; t++) {
         try { return await call("file", { id, start }); }
-        catch (e) { if (t > 2 || signal.aborted || e.code === "denied" || e.code === "bad") throw e; }
+        catch (e) { if (t > 4 || !navigator.onLine || signal.aborted || e.code === "denied" || e.code === "bad") throw e; }
         await sleep(t * 800);
       }
     };
     let out = null, type = "", got = 0, next = 0;
     const take = async () => {
       const at = next; next += PART;
-      const r = await part(at), bin = atob(r.data);
+      const r = await part(at), bin = r.bytes; // 一個字就是一個位元組
       out ||= new Uint8Array(r.size); type ||= r.type;
       for (let i = 0; i < bin.length; i++) out[at + i] = bin.charCodeAt(i);
       tell((got += bin.length) / out.length);
     };
-    const size = await Promise.race([sizeOf(id), sleep(1500)]); // 先知道多大，一開始就能五段同時拿；問不到就先拿第一段
+    const size = await Promise.race([sizeOf(id), sleep(1500)]); // 先知道多大，一開始就能好幾段同時拿；問不到就先拿第一段
     if (size) out = new Uint8Array(size); else await take();
     const lane = async () => { while (next < out.length && !signal.aborted) await take(); };
-    await Promise.all([lane(), lane(), lane(), lane(), lane()]);
+    await Promise.all(Array.from({ length: LANES }, lane));
     if (got !== out.length) throw new Error("書檔沒有收完整，請再打開一次");
     return { size: got, type, data: out };
   }
@@ -313,8 +320,9 @@ const gdrive = (() => {
   async function readFile(id, onProgress, limit = Infinity) {
     const ctrl = new AbortController(), { signal } = ctrl; let top = 0, started, why;
     const tell = (p) => { if (onProgress && p > top) onProgress((top = p)); };
-    const backend = () => relay(id, tell, signal);
-    if (viaBackend > Date.now()) try { return await backend(); } catch (e) { console.warn("後端讀不到，改成直接下載", e); viaBackend = top = 0; }
+    let backend = () => relay(id, tell, signal);
+    if (viaBackend > Date.now()) try { return await backend(); }
+    catch (e) { console.warn("後端讀不到，改成直接下載", e); viaBackend = top = 0; backend = () => { throw e; }; } // 後端剛試過，等一下不用再試
     const direct = (async () => {
       const r = await driveGet(id, { signal }), size = Number(r.headers.get("Content-Length")) || 0; started();
       return size > limit ? { size } : { size, type: r.headers.get("Content-Type"), data: await readAll(r, tell) };
@@ -322,7 +330,7 @@ const gdrive = (() => {
     const standby = new Promise((go) => { // 直接下載已經開始傳了，後端就不用上場；傳到一半斷掉再叫它
       const t = setTimeout(go, WAIT); started = () => clearTimeout(t);
       direct.catch((e) => { why = e; clearTimeout(t); go(); });
-    }).then(backend).then((r) => { if (why instanceof TypeError) store.set("viaBackend", (viaBackend = Date.now() + 3600e3)); return r; });
+    }).then(backend).then((r) => { if (why instanceof TypeError) blocked(); return r; });
     try { return await Promise.any([direct, standby]); }
     catch { throw await explain(id, why); }
     finally { ctrl.abort(); } // 另外那邊不用再讀了
@@ -409,6 +417,7 @@ const gdrive = (() => {
       const r = await ask("books"), lite = { v: 1, user: guest ? null : r.user, books: r.books.map(slim), music: r.music, subs: r.subs }, sig = sigOf(lite);
       keepLast(lite);
       if (!last || last.sig !== sig) last = { sig, books: unpack(r) };
+      scout(ids.get((last.books.find((b) => ids.get(b.cover)) || {}).cover));
       return last.books;
     },
     async saveBook(book) { patchBook((await call("save", { book })).book); },
